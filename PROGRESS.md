@@ -195,8 +195,26 @@ New folder. No existing project was changed. The plan and module boundaries are 
 * An interrupted download starts the current file again.
 * The standard Whisper models are unusable for Bengali. A smaller Bengali model was tried and removed: about half of the words were wrong and it was slower.
 
+## Keyframes, transitions and blend modes complete
+
+### Implemented
+
+* Schema 8, with a migration from 7 and the fixture `project-v7.json`. The backup record is `before-schema-8:<id>`.
+* Keyframes for zoom, position, rotation and opacity on video and title clips, with five speed curves. Key times are relative to the clip start and move with the picture on trims, splits and transitions. Keys may lie outside the clip after an edit. Presets are still a steady `{from, to}` movement and become keyframes on the first keyframe edit.
+* Seven transitions: cross-dissolve, black, white, wipe, push, zoom and circle. Sound always crossfades.
+* Eight blend modes for video clips. The bottom layer is always drawn normally. During a transition the clip that covers more of it decides the mode.
+
+### Verified
+
+* 93 unit tests, both builds, twelve Chrome suites and `test:outputs`. The new `keyframes` suite measures positions and transition colors in the preview and in the exported file. The new `blend` suite compares each mode with its formula in both.
+
+### Known limitations
+
+* Firefox is untested. The Playwright build of Firefox did not start on this Mac. `BROWSER=firefox` selects it in suites that use `e2e/helpers.mjs`. `workflow.mjs` always starts Chrome.
+* Keyframes cover movement only, not color, volume or text style.
+
 ### Next milestone
 
-Keyframes with easing (Phase 4) or more transitions (Phase 5), as the user prefers.
+Clip speed and volume, then removal of silent parts.
 
 Later phases continue in the order given in CLAUDE_HANDOFF.md. Phase 8 cloud work requires an explicit request.

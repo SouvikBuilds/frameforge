@@ -1,11 +1,14 @@
 import { execFileSync } from 'node:child_process'
-import { chromium } from 'playwright'
+import { chromium, firefox } from 'playwright'
 import { resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 
 export const editorUrl = process.env.EDITOR_URL || pathToFileURL(resolve('../FrameForge.html')).href
 export async function launch() {
-  const browser = await chromium.launch({ channel: process.env.CHROME_CHANNEL || 'chrome' })
+  const browser =
+    process.env.BROWSER === 'firefox'
+      ? await firefox.launch()
+      : await chromium.launch({ channel: process.env.CHROME_CHANNEL || 'chrome' })
   const page = await browser.newPage({ acceptDownloads: true, viewport: { width: 1440, height: 900 } })
   page.setDefaultTimeout(15000)
   page.on('pageerror', (e) => console.error('page error', e.message))

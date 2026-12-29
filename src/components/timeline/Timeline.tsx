@@ -60,6 +60,7 @@ import {
   type Lane,
   type Span,
 } from '../../engine/timeline'
+import { transitionNames } from '../../config/effects'
 import { maxTracks } from '../../types/project'
 import { player } from '../../engine/playback/player'
 import { Waveform } from './Waveform'
@@ -426,7 +427,7 @@ export function Timeline({ zoom, setZoom, openQuotes, openSubtitles }: Zoom) {
                         <div
                           key={span.clip.id}
                           className="dissolve"
-                          title="Cross-dissolve"
+                          title={transitionNames[span.clip.dissolve?.kind ?? 'dissolve']}
                           style={{
                             left: (span.from * pps) / US,
                             width: Math.max(4, (2 * span.lead * pps) / US),
@@ -632,6 +633,26 @@ function ClipBlock({ span, before, after, pps, active, locked, fps }: BlockProps
           style={entry?.poster ? { backgroundImage: 'url(' + entry.poster + ')' } : {}}
         />
       )}
+      {'motion' in clip &&
+        clip.motion &&
+        'keys' in clip.motion &&
+        clip.motion.keys
+          .filter((k) => start + k.at >= from && start + k.at < to)
+          .map((k) => (
+            <button
+              key={k.at}
+              type="button"
+              className="key"
+              title={'Go to keyframe at ' + timecode(start + k.at, fps)}
+              style={{ left: ((start + k.at - from) * pps) / US }}
+              onPointerDown={(e) => e.stopPropagation()}
+              onClick={(e) => {
+                e.stopPropagation()
+                select(clip.id)
+                player.seek(start + k.at)
+              }}
+            />
+          ))}
       {!locked && (
         <>
           <div className="edge left" title="Trim start" onPointerDown={(e) => handle(e, 'start')} />

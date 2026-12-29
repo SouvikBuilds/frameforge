@@ -1023,6 +1023,28 @@ dialog small {
   border-radius: 4px;
   background: linear-gradient(to bottom right, #0000 49%, #ffffffb0 49% 51%, #0000 51%), #ffffff26;
 }
+/* The clickable area is larger than the visible diamond. */
+.key {
+  position: absolute;
+  bottom: 1px;
+  width: 14px;
+  height: 14px;
+  margin-left: -7px;
+  z-index: 2;
+  cursor: pointer;
+}
+.key::after {
+  content: '';
+  position: absolute;
+  inset: 3px;
+  rotate: 45deg;
+  border: 1px solid #10131a;
+  background: var(--orange);
+}
+.key-row {
+  justify-content: space-between;
+  margin-block: 6px;
+}
 .snap {
   gap: 4px;
   color: #c0c5ce;

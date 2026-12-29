@@ -1,4 +1,4 @@
-import type { Look, Motion } from '../types/project'
+import type { BlendMode, Key, Look, SteadyMotion, Transition } from '../types/project'
 
 const plain: Look = { brightness: 0, contrast: 0, saturation: 0, warmth: 0, fade: 0, vignette: 0 }
 export const newLook = (): Look => ({ ...plain })
@@ -14,7 +14,7 @@ export const looks: Record<string, Look> = {
   'Dark for text': { ...plain, brightness: -0.8, saturation: -0.2, vignette: 0.4 },
 }
 const pose = (scale: number, x = 0, y = 0) => ({ scale, x, y })
-type Moves = Record<string, NonNullable<Motion>>
+type Moves = Record<string, SteadyMotion>
 /** Pans start enlarged, so a picture that fills the canvas never shows its edge. */
 export const clipMoves: Moves = {
   'Zoom in': { from: pose(1), to: pose(1.2) },
@@ -29,6 +29,32 @@ export const titleMoves: Moves = {
   'Drift up': { from: pose(1, 0, 0.03), to: pose(1, 0, -0.03) },
   'Drift left': { from: pose(1, 0.03), to: pose(1, -0.03) },
   'Drift right': { from: pose(1, -0.03), to: pose(1, 0.03) },
+}
+export const transitionNames: Record<Transition, string> = {
+  dissolve: 'Cross-dissolve',
+  black: 'Fade through black',
+  white: 'Flash through white',
+  wipe: 'Wipe',
+  push: 'Push',
+  zoom: 'Zoom',
+  circle: 'Circle reveal',
+}
+export const blendNames: Record<BlendMode, string> = {
+  normal: 'Normal',
+  multiply: 'Multiply',
+  screen: 'Screen',
+  overlay: 'Overlay',
+  'soft-light': 'Soft light',
+  darken: 'Darken',
+  lighten: 'Lighten',
+  difference: 'Difference',
+}
+export const easeNames: Record<Key['ease'], string> = {
+  smooth: 'Smooth',
+  linear: 'Steady',
+  in: 'Speed up',
+  out: 'Slow down',
+  hold: 'Jump',
 }
 /** Name of the preset that has exactly these values. */
 export const nameOf = <T extends object>(presets: Record<string, T>, value: T) =>

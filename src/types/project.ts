@@ -71,13 +71,54 @@ const poseSchema = z.strictObject({
   y: z.number().min(-10).max(10),
 })
 /** Steady movement from the start of a clip to its end. */
-const motionSchema = z.strictObject({ from: poseSchema, to: poseSchema }).nullable()
+const steadySchema = z.strictObject({ from: poseSchema, to: poseSchema })
+const maxTime = 86_400_000_000
+export const easings = ['smooth', 'linear', 'in', 'out', 'hold'] as const
+const keySchema = z.strictObject({
+  ...poseSchema.shape,
+  // Time from the start of the clip. After a trim or split, keys outside the clip still shape the movement.
+  at: z.int().min(-maxTime).max(maxTime),
+  // Added to the rotation of the clip, and multiplied with its opacity.
+  rotation: z.number().min(-3600).max(3600),
+  opacity: fraction,
+  // How the values change from this key to the next one.
+  ease: z.enum(easings),
+})
+const keysSchema = z.strictObject({
+  keys: z
+    .array(keySchema)
+    .min(1)
+    .max(1000)
+    .refine((keys) => keys.every((k, i) => !i || k.at > keys[i - 1]!.at), 'Keyframes must be in order'),
+})
+const motionSchema = z.union([steadySchema, keysSchema]).nullable()
+export const transitions = ['dissolve', 'black', 'white', 'wipe', 'push', 'zoom', 'circle'] as const
+export const blends = [
+  'normal',
+  'multiply',
+  'screen',
+  'overlay',
+  'soft-light',
+  'darken',
+  'lighten',
+  'difference',
+] as const
 const joinedClip = {
   ...oldClip,
   // A cross-dissolve from the clip in front. It applies only while that clip still ends at this start.
   dissolve: z.strictObject({ fromId: id, us: z.int().positive().max(20_000_000) }).nullable(),
 }
-const clipSchema = z.strictObject({ ...joinedClip, look: lookSchema, motion: motionSchema })
+const clipSchema = z.strictObject({
+  ...oldClip,
+  // A transition from the clip in front. It applies only while that clip still ends at this start.
+  dissolve: z
+    .strictObject({ fromId: id, us: z.int().positive().max(20_000_000), kind: z.enum(transitions) })
+    .nullable(),
+  look: lookSchema,
+  motion: motionSchema,
+  // How the picture mixes with the layers below.
+  blend: z.enum(blends),
+})
 const animationSchema = z.strictObject({
   type: z.enum(['none', 'fade', 'slide', 'zoom', 'words']),
   us: z.int().min(0).max(10_000_000),
@@ -122,6 +163,16 @@ const joinedVideoTrackSchema = z.strictObject({
   ...oldVideoTrack,
   clips: z.array(z.strictObject(joinedClip)),
 })
+// Before schema 8 movement had no keyframes, and clips had one kind of transition and no blend mode.
+const steadyVideoTrackSchema = z.strictObject({
+  ...oldVideoTrack,
+  clips: z.array(z.strictObject({ ...joinedClip, look: lookSchema, motion: steadySchema.nullable() })),
+})
+const steadyTitleTrackSchema = z.strictObject({
+  ...trackHeader,
+  type: z.literal('title'),
+  clips: z.array(z.strictObject({ ...oldTitleClip, title: titleSchema, motion: steadySchema.nullable() })),
+})
 const oldTitleTrackSchema = z.strictObject({
   ...trackHeader,
   type: z.literal('title'),
@@ -155,7 +206,6 @@ const audioTrackSchema = z.strictObject({
 const trackSchema = z.discriminatedUnion('type', [videoTrackSchema, titleTrackSchema, audioTrackSchema])
 /** Limit for each track type. */
 export const maxTracks = 8
-const maxTime = 86_400_000_000
 const header = {
   id,
   name: label,
@@ -171,7 +221,7 @@ const header = {
 const oldAssets = z.array(oldAssetSchema).max(2000)
 const schema = z
   .strictObject({
-    schemaVersion: z.literal(7),
+    schemaVersion: z.literal(8),
     ...header,
     assets: z.array(assetSchema).max(2000),
     sequence: z.strictObject({
@@ -225,6 +275,10 @@ export type Track = VideoTrack | TitleTrack | AudioTrack
 export type Visual = z.infer<typeof visualSchema>
 export type Look = z.infer<typeof lookSchema>
 export type Pose = z.infer<typeof poseSchema>
+export type Key = z.infer<typeof keySchema>
+export type Transition = (typeof transitions)[number]
+export type BlendMode = (typeof blends)[number]
+export type SteadyMotion = z.infer<typeof steadySchema>
 export type Motion = z.infer<typeof motionSchema>
 export type Asset = z.infer<typeof assetSchema>
 export type VideoAsset = z.infer<typeof videoAssetSchema>
@@ -385,7 +439,32 @@ function upgrade6(value: unknown) {
   })
   return { ...old, schemaVersion: 7, sequence: { ...old.sequence, tracks } }
 }
-export const schemaVersion = 7
+// Schema 8 added keyframes, more transitions and blend modes.
+function upgrade7(value: unknown) {
+  const track = z.discriminatedUnion('type', [
+    steadyVideoTrackSchema,
+    steadyTitleTrackSchema,
+    audioTrackSchema,
+  ])
+  const old = z
+    .object({ sequence: z.object({ tracks: z.array(track) }).loose() })
+    .loose()
+    .parse(value)
+  const tracks = old.sequence.tracks.map((t) =>
+    t.type === 'video'
+      ? {
+          ...t,
+          clips: t.clips.map((c) => ({
+            ...c,
+            dissolve: c.dissolve && { ...c.dissolve, kind: 'dissolve' },
+            blend: 'normal',
+          })),
+        }
+      : t,
+  )
+  return { ...old, schemaVersion: 8, sequence: { ...old.sequence, tracks } }
+}
+export const schemaVersion = 8
 export const versionOf = (value: unknown) => z.object({ schemaVersion: z.int() }).parse(value).schemaVersion
 export function readProject(value: unknown): Project {
   const version = versionOf(value)
@@ -398,6 +477,7 @@ export function readProject(value: unknown): Project {
   if (version < 5) current = upgrade4(current)
   if (version < 6) current = upgrade5(current)
   if (version < 7) current = upgrade6(current)
+  if (version < 8) current = upgrade7(current)
   return schema.parse(current)
 }
 export const uid = () => crypto.randomUUID()

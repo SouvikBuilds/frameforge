@@ -187,7 +187,7 @@ export async function encode(job: Job, progress: (fraction: number) => void) {
         if (layer.kind === 'dissolve') {
           const outgoing = await picture(layer.outgoing, frame),
             incoming = await picture(layer, frame)
-          layers.push({ outgoing, incoming, progress: layer.progress })
+          layers.push({ outgoing, incoming, progress: layer.progress, kind: layer.transition })
         } else layers.push(await picture(layer, frame))
       }
       compose(ctx, layers, project.canvas)

@@ -76,7 +76,10 @@ try {
   await byName('Add cross-dissolve').click()
   await total('00:00:05:00')
   assert.equal(await page.locator('.dissolve').count(), 1)
-  assert.equal(await page.getByRole('spinbutton', { name: 'Cross-dissolve', exact: true }).inputValue(), '1')
+  assert.equal(
+    await page.getByRole('spinbutton', { name: 'Transition length', exact: true }).inputValue(),
+    '1',
+  )
   await byName('Undo (⌘/Ctrl Z)').click()
   await total('00:00:06:00')
   await byName('Redo (⌘/Ctrl Shift Z)').click()

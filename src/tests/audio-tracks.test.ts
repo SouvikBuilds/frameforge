@@ -108,6 +108,7 @@ describe('audio tracks', () => {
       dissolve: null,
       look: newLook(),
       motion: null,
+      blend: 'normal',
     })
     expect(() => readProject(p)).toThrow('Invalid clip source')
   })

@@ -9,6 +9,9 @@ import {
   Info,
   Move,
   Blend,
+  Diamond,
+  Layers,
+  Trash2,
   Palette,
   ZoomIn,
   Sparkles,
@@ -22,7 +25,14 @@ import { Button } from '../ui/button'
 import { change, muteAll, select, trimEdge, useEditor } from '../../stores/editor'
 import { media } from '../../engine/media/library'
 import {
+  clipEnd,
   hasJoin,
+  keyAt,
+  poseAt,
+  removeKey,
+  setBlend,
+  setKey,
+  setTransition,
   relocate,
   setDissolve,
   setAllLooks,
@@ -43,8 +53,31 @@ import {
   type TitleSpan,
 } from '../../engine/timeline'
 import { fontIds, fonts, type FontId } from '../../config/fonts'
-import { clipMoves, looks, nameOf, titleMoves } from '../../config/effects'
-import { newVisual, type Look, type Motion, type Project, type Title, type Visual } from '../../types/project'
+import {
+  blendNames,
+  clipMoves,
+  easeNames,
+  looks,
+  nameOf,
+  titleMoves,
+  transitionNames,
+} from '../../config/effects'
+import { useClock } from '../../hooks/useClock'
+import { player } from '../../engine/playback/player'
+import {
+  newVisual,
+  type BlendMode,
+  type Clip,
+  type Key,
+  type Look,
+  type Motion,
+  type Project,
+  type SteadyMotion,
+  type Title,
+  type TitleClip,
+  type Transition,
+  type Visual,
+} from '../../types/project'
 function Field({ label, value }: { label: string; value: string }) {
   return (
     <div className="field">
@@ -309,8 +342,25 @@ function ClipPanel({
             <Blend />
             Transition in
           </h3>
+          {span.lead > 0 && (
+            <div className="field">
+              <label htmlFor="transition">Transition</label>
+              <select
+                id="transition"
+                disabled={locked}
+                value={clip.dissolve?.kind}
+                onChange={(e) => change((p) => setTransition(p, clip.id, e.target.value as Transition))}
+              >
+                {Object.entries(transitionNames).map(([kind, label]) => (
+                  <option key={kind} value={kind}>
+                    {label}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
           <NumberField
-            label="Cross-dissolve"
+            label="Transition length"
             unit="s"
             min={0}
             max={20}
@@ -319,12 +369,35 @@ function ClipPanel({
             commit={(n) => change((p) => setDissolve(p, clip.id, n * US))}
           />
           <p className="hint">
-            Blends from the clip in front. Clips without unused footage at the cut are shortened to make room.
+            Joins the clip in front to this one. Set 0 for a plain cut. Clips without unused footage at the
+            cut are shortened to make room.
           </p>
         </div>
       )}
       <LookPanel id={clip.id} look={clip.look} locked={locked} />
-      <MotionPanel id={clip.id} motion={clip.motion} moves={clipMoves} canvas={canvas} locked={locked} />
+      <MotionPanel clip={clip} moves={clipMoves} canvas={canvas} locked={locked} />
+      <div className="group">
+        <h3>
+          <Layers />
+          Blend
+        </h3>
+        <div className="field">
+          <label htmlFor="blend">Blend mode</label>
+          <select
+            id="blend"
+            disabled={locked}
+            value={clip.blend}
+            onChange={(e) => change((p) => setBlend(p, clip.id, e.target.value as BlendMode))}
+          >
+            {Object.entries(blendNames).map(([mode, label]) => (
+              <option key={mode} value={mode}>
+                {label}
+              </option>
+            ))}
+          </select>
+        </div>
+        {clip.blend !== 'normal' && <p className="hint">Mixes this clip with the tracks below it.</p>}
+      </div>
       <TransformPanel id={clip.id} visual={clip.visual} canvas={canvas} locked={locked} />
       <div className="group">
         <h3>Source details</h3>
@@ -517,16 +590,122 @@ function LookPanel({ id, look, locked }: { id: string; look: Look; locked: boole
     </div>
   )
 }
+type KeyProps = { clip: Clip | TitleClip; canvas: Project['canvas']; locked: boolean }
+/** Edits the values at the playhead. Changing one between two keyframes adds a keyframe there. */
+function KeyPanel({ clip, canvas, locked }: KeyProps) {
+  const { time } = useClock()
+  const project = useEditor((s) => s.history.project)
+  const keys = clip.motion && 'keys' in clip.motion ? clip.motion.keys : []
+  const end = clipEnd(clip),
+    local = time - clip.startUs
+  const inside = time >= clip.startUs && time < end
+  const pose = poseAt(clip, time),
+    current = keyAt(project, clip, local)
+  const off = locked || !inside
+  const put = (patch: Partial<Omit<Key, 'at'>>) => change((p) => setKey(p, clip.id, local, patch))
+  const seen = keys.filter((k) => k.at >= 0 && clip.startUs + k.at < end)
+  const half = frameUs(1, canvas.fps) / 2
+  const previous = seen.findLast((k) => k.at < local - half),
+    next = seen.find((k) => k.at > local + half)
+  const go = (key?: Key) => key && player.seek(clip.startUs + key.at)
+  const field = (
+    label: string,
+    unit: string,
+    value: number,
+    limit: [number, number],
+    to: (n: number) => Partial<Key>,
+  ) => (
+    <NumberField
+      key={label + local}
+      label={label}
+      unit={unit}
+      min={limit[0]}
+      max={limit[1]}
+      disabled={off}
+      value={value}
+      commit={(n) => put(to(n))}
+    />
+  )
+  return (
+    <>
+      <div className="row key-row">
+        <Button title="Previous keyframe" disabled={!previous} onClick={() => go(previous)}>
+          <ChevronLeft />
+        </Button>
+        <Button size="sm" disabled={off || !!current} onClick={() => put({})}>
+          <Diamond />
+          Add keyframe
+        </Button>
+        <Button
+          title="Delete keyframe"
+          disabled={off || !current}
+          onClick={() => change((p) => removeKey(p, clip.id, local))}
+        >
+          <Trash2 />
+        </Button>
+        <Button title="Next keyframe" disabled={!next} onClick={() => go(next)}>
+          <ChevronRight />
+        </Button>
+      </div>
+      {field('Key zoom', '%', pose.scale * 100, [5, 2000], (n) => ({ scale: n / 100 }))}
+      {field('Key offset X', 'px', pose.x * canvas.width, [-10 * canvas.width, 10 * canvas.width], (n) => ({
+        x: n / canvas.width,
+      }))}
+      {field(
+        'Key offset Y',
+        'px',
+        pose.y * canvas.height,
+        [-10 * canvas.height, 10 * canvas.height],
+        (n) => ({
+          y: n / canvas.height,
+        }),
+      )}
+      {field('Key rotation', '°', pose.rotation, [-3600, 3600], (n) => ({ rotation: n }))}
+      {field('Key opacity', '%', pose.opacity * 100, [0, 100], (n) => ({ opacity: n / 100 }))}
+      <div className="field">
+        <label htmlFor="ease">Speed to next</label>
+        <select
+          id="ease"
+          disabled={off || !current}
+          value={current?.ease ?? ''}
+          onChange={(e) => put({ ease: e.target.value as Key['ease'] })}
+        >
+          {!current && <option value="">Go to a keyframe</option>}
+          {Object.entries(easeNames).map(([ease, label]) => (
+            <option key={ease} value={ease}>
+              {label}
+            </option>
+          ))}
+        </select>
+      </div>
+      <p className="hint">
+        {inside
+          ? 'Move the playhead and change a value. A keyframe is added there.'
+          : 'Move the playhead onto this clip to edit its keyframes.'}
+      </p>
+    </>
+  )
+}
 type MotionProps = {
-  id: string
-  motion: Motion
-  moves: Record<string, NonNullable<Motion>>
+  clip: Clip | TitleClip
+  moves: Record<string, SteadyMotion>
   canvas: Project['canvas']
   locked: boolean
 }
-function MotionPanel({ id, motion, moves, canvas, locked }: MotionProps) {
+function MotionPanel({ clip, moves, canvas, locked }: MotionProps) {
+  const { id, motion } = clip
+  const steady = motion && 'from' in motion ? motion : null
   const set = (value: Motion) => change((p) => setMotion(p, id, value))
-  const name = motion && nameOf(moves, motion)
+  const name = steady && nameOf(moves, steady)
+  const choose = (value: string) => {
+    if (value !== 'keys') {
+      set(moves[value] ?? null)
+      return
+    }
+    const last = clipEnd(clip) - clip.startUs - frameUs(1, canvas.fps)
+    const local = Math.max(0, Math.min(last, player.snapshot().time - clip.startUs))
+    change((p) => setKey(p, id, local))
+  }
   return (
     <div className="group">
       <h3>
@@ -538,25 +717,27 @@ function MotionPanel({ id, motion, moves, canvas, locked }: MotionProps) {
         <select
           id="movement"
           disabled={locked}
-          value={motion ? (name ?? 'custom') : ''}
-          onChange={(e) => set(moves[e.target.value] ?? null)}
+          value={steady ? (name ?? 'custom') : motion ? 'keys' : ''}
+          onChange={(e) => choose(e.target.value)}
         >
           <option value="">None</option>
           {Object.keys(moves).map((move) => (
             <option key={move}>{move}</option>
           ))}
-          {motion && !name && (
+          <option value="keys">Keyframes</option>
+          {steady && !name && (
             <option value="custom" disabled>
               Custom
             </option>
           )}
         </select>
       </div>
-      {motion &&
+      {motion && !steady && <KeyPanel clip={clip} canvas={canvas} locked={locked} />}
+      {steady &&
         (['from', 'to'] as const).map((side) => {
           const label = side === 'from' ? 'Start' : 'End',
-            pose = motion[side]
-          const put = (patch: Partial<typeof pose>) => set({ ...motion, [side]: { ...pose, ...patch } })
+            pose = steady[side]
+          const put = (patch: Partial<typeof pose>) => set({ ...steady, [side]: { ...pose, ...patch } })
           return (
             <div key={side}>
               <NumberField
@@ -771,7 +952,7 @@ function TitlePanel({ span, canvas, locked }: TitleProps) {
           Use this style on the whole track
         </Button>
       </div>
-      <MotionPanel id={id} motion={span.clip.motion} moves={titleMoves} canvas={canvas} locked={locked} />
+      <MotionPanel clip={span.clip} moves={titleMoves} canvas={canvas} locked={locked} />
       <div className="group">
         <h3>
           <Sparkles />

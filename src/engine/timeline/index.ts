@@ -2,7 +2,9 @@ import type {
   Asset,
   AudioClip,
   AudioTrack,
+  BlendMode,
   Clip,
+  Key,
   Look,
   Motion,
   Pose,
@@ -11,6 +13,7 @@ import type {
   TitleClip,
   TitleTrack,
   Track,
+  Transition,
   VideoTrack,
   Visual,
 } from '../../types/project'
@@ -43,14 +46,35 @@ export function timecode(t: number, fps: number) {
     .join(':')
 }
 export const clipEnd = (c: AnyClip) => c.startUs + duration(c)
-const still: Pose = { scale: 1, x: 0, y: 0 }
-/** Movement of a clip at t. It goes on at the same speed in the parts of a dissolve outside the clip. */
-export function poseAt(clip: Clip | TitleClip, t: number): Pose {
+export type State = Pose & { rotation: number; opacity: number }
+const still: State = { scale: 1, x: 0, y: 0, rotation: 0, opacity: 1 }
+const curves: Record<Key['ease'], (n: number) => number> = {
+  smooth: (n) => n * n * (3 - 2 * n),
+  linear: (n) => n,
+  in: (n) => n ** 3,
+  out: (n) => 1 - (1 - n) ** 3,
+  hold: () => 0,
+}
+/** Values between keys. The first and last keys hold outside their range. */
+function between(keys: readonly Key[], local: number): State {
+  const next = keys.findIndex((k) => k.at > local)
+  const a = keys[next < 0 ? keys.length - 1 : Math.max(0, next - 1)]!,
+    b = next < 0 ? a : keys[next]!
+  const n = b.at > a.at ? curves[a.ease](clamp((local - a.at) / (b.at - a.at), 0, 1)) : 0
+  const mix = (key: keyof State) => a[key] + (b[key] - a[key]) * n
+  return { scale: mix('scale'), x: mix('x'), y: mix('y'), rotation: mix('rotation'), opacity: mix('opacity') }
+}
+/**
+ * Movement of a clip at t. Steady movement goes on at the same speed in the parts of a transition outside
+ * the clip.
+ */
+export function poseAt(clip: Clip | TitleClip, t: number): State {
   if (!clip.motion) return still
+  if ('keys' in clip.motion) return between(clip.motion.keys, t - clip.startUs)
   const { from, to } = clip.motion
   const progress = (t - clip.startUs) / duration(clip)
   const mix = (key: keyof Pose) => from[key] + (to[key] - from[key]) * progress
-  return { scale: Math.max(0.05, mix('scale')), x: mix('x'), y: mix('y') }
+  return { ...still, scale: Math.max(0.05, mix('scale')), x: mix('x'), y: mix('y') }
 }
 type Assets = Map<string, Asset>
 // Mute always wins. A solo on any track silences the tracks without one.
@@ -144,7 +168,8 @@ function compileVideo(track: VideoTrack, trackIndex: number, assets: Assets, sol
     const [first, second] = playing(lane, t)
     if (!first || !second) return first ?? null
     const progress = (t - second.from) / (first.to - second.from)
-    return { ...second, kind: 'dissolve' as const, outgoing: first, progress }
+    const transition = second.clip.dissolve?.kind ?? 'dissolve'
+    return { ...second, kind: 'dissolve' as const, transition, outgoing: first, progress }
   }
   return {
     ...lane,
@@ -304,6 +329,11 @@ function editableTitle(p: Project, id: string) {
   const at = editable(p, id)
   if (at && 'title' in at.clip) return { ...at, clip: at.clip }
 }
+/** Keeps keyframes on the same picture when the start of their clip moves by delta. */
+function shiftKeys(clip: AnyClip, delta: number) {
+  if (delta && 'motion' in clip && clip.motion && 'keys' in clip.motion)
+    clip.motion = { keys: clip.motion.keys.map((k) => ({ ...k, at: k.at - delta })) }
+}
 // Titles and audio are timed to the picture, so an edit to one never shifts the others.
 function ripple(track: Track, from: number, delta: number) {
   if (track.type !== 'video') return
@@ -357,6 +387,7 @@ export function append(p: Project, assetId: string, trackId?: string, at?: numbe
     dissolve: null,
     look: newLook(),
     motion: null,
+    blend: 'normal',
   }
   insert(track.clips, clip)
   return clip.id
@@ -368,10 +399,13 @@ export function split(p: Project, id: string, offset: number) {
   const next = copyOf(clip)
   if ('motion' in clip && 'motion' in next && clip.motion) {
     // Both parts together move exactly as before.
-    const { from, to } = clip.motion
-    const middle = poseAt(clip, clip.startUs + offset)
-    clip.motion = { from, to: middle }
-    next.motion = { from: { ...middle }, to }
+    if ('keys' in clip.motion) shiftKeys(next, offset)
+    else {
+      const { from, to } = clip.motion
+      const { scale, x, y } = poseAt(clip, clip.startUs + offset)
+      clip.motion = { from, to: { scale, x, y } }
+      next.motion = { from: { scale, x, y }, to }
+    }
   }
   next.startUs = clip.startUs + offset
   if ('assetId' in clip && 'assetId' in next) clip.outUs = next.inUs = clip.inUs + offset
@@ -395,18 +429,20 @@ export function trim(p: Project, id: string, edge: 'inUs' | 'outUs', time: numbe
   if (!at || !Number.isFinite(time)) return
   const { track, index, clip } = at
   const asset = p.assets.find((a) => a.id === clip.assetId)!
-  const before = duration(clip)
+  const before = duration(clip),
+    sourceIn = clip.inUs
   const gap = Math.min(before, frameUs(1, p.canvas.fps))
   clip[edge] =
     edge === 'inUs'
       ? clamp(Math.round(time), 0, clip.outUs - gap)
       : clamp(Math.round(time), clip.inUs + gap, asset.duration)
+  shiftKeys(clip, clip.inUs - sourceIn)
   ripple(track, index + 1, duration(clip) - before)
 }
 /** Whether a clip starts exactly where the clip in front of it ends. */
 export const hasJoin = (lane: VideoLane, index: number) => joined(lane.track.clips, index)
 /**
- * Sets the cross-dissolve in front of a clip, or removes it with 0. Where a clip has no unused source for
+ * Sets the length of the transition in front of a clip, or removes it with 0. Where a clip has no unused source for
  * the overlap, it is shortened by just enough and later clips on the track close up.
  */
 export function setDissolve(p: Project, id: string, us: number) {
@@ -433,14 +469,23 @@ export function setDissolve(p: Project, id: string, us: number) {
   )
   const { fps } = p.canvas
   const half = frameUs(Math.floor((most * fps) / US + 0.01), fps)
-  if (half <= 0) throw Error('These clips are too short for a cross-dissolve.')
+  if (half <= 0) throw Error('These clips are too short for a transition.')
   const cutOut = Math.max(0, half - spare),
     cutIn = Math.max(0, half - clip.inUs)
   previous.outUs -= cutOut
   clip.inUs += cutIn
+  shiftKeys(clip, cutIn)
   clip.startUs -= cutOut
   ripple(at.track, index + 1, -cutOut - cutIn)
-  clip.dissolve = { fromId: previous.id, us: 2 * half }
+  clip.dissolve = { fromId: previous.id, us: 2 * half, kind: clip.dissolve?.kind ?? 'dissolve' }
+}
+export function setTransition(p: Project, id: string, kind: Transition) {
+  const at = editableVideo(p, id)
+  if (at?.clip.dissolve) at.clip.dissolve.kind = kind
+}
+export function setBlend(p: Project, id: string, blend: BlendMode) {
+  const at = editableVideo(p, id)
+  if (at) at.clip.blend = blend
 }
 /** Ripple delete closes the clip's own duration. A lift leaves the gap. */
 export function remove(p: Project, id: string, lift = false) {
@@ -498,7 +543,42 @@ export function setAllLooks(p: Project, look: Look) {
 }
 export function setMotion(p: Project, id: string, motion: Motion) {
   const at = editable(p, id)
-  if (at && 'motion' in at.clip) at.clip.motion = motion && { from: { ...motion.from }, to: { ...motion.to } }
+  if (at && 'motion' in at.clip) at.clip.motion = structuredClone(motion)
+}
+const near = (p: Project, key: Key, at: number) => Math.abs(key.at - at) < frameUs(1, p.canvas.fps) / 2
+/** The keyframe on the same frame as a time inside the clip. */
+export const keyAt = (p: Project, clip: Clip | TitleClip, at: number) =>
+  clip.motion && 'keys' in clip.motion ? clip.motion.keys.find((k) => near(p, k, at)) : undefined
+/**
+ * Changes the keyframe at a time inside the clip, or adds one that keeps the picture as it is there apart
+ * from the patch. Steady movement turns into keyframes at its first and last frame.
+ */
+export function setKey(p: Project, id: string, at: number, patch: Partial<Omit<Key, 'at'>> = {}) {
+  const found = editable(p, id)
+  if (!found || !('motion' in found.clip) || !Number.isFinite(at)) return
+  const { clip } = found
+  const time = Math.round(at)
+  const pose = (local: number) => poseAt(clip, clip.startUs + local)
+  let keys: Key[] = []
+  if (clip.motion && 'keys' in clip.motion) keys = clip.motion.keys.map((k) => ({ ...k }))
+  else if (clip.motion) {
+    const last = duration(clip) - frameUs(1, p.canvas.fps)
+    keys = [0, ...(last > 0 ? [last] : [])].map((n) => ({ ...pose(n), at: n, ease: 'linear' }))
+  }
+  const key = keys.find((k) => near(p, k, time))
+  if (key) Object.assign(key, patch)
+  else {
+    const before = keys.findLast((k) => k.at < time)
+    keys.push({ ...pose(time), at: time, ease: before?.ease ?? 'smooth', ...patch })
+  }
+  clip.motion = { keys: keys.sort((a, b) => a.at - b.at) }
+}
+/** Removes one keyframe. Movement ends with the last one. */
+export function removeKey(p: Project, id: string, at: number) {
+  const found = editable(p, id)
+  if (!found || !('motion' in found.clip) || !found.clip.motion || !('keys' in found.clip.motion)) return
+  const keys = found.clip.motion.keys.filter((k) => !near(p, k, at))
+  found.clip.motion = keys.length ? { keys } : null
 }
 /** Puts captions on a new title track, on whole frames. */
 export function addCaptions(
@@ -603,6 +683,7 @@ export function moveEdge(p: Project, id: string, edge: 'start' | 'end', wanted: 
     const start = clamp(Math.round(wanted), Math.max(earliest, previous ? clipEnd(previous) : 0), end - gap)
     if ('assetId' in clip) clip.inUs += start - clip.startUs
     else clip.durationUs = end - start
+    shiftKeys(clip, start - clip.startUs)
     clip.startUs = start
   } else {
     const latest = 'assetId' in clip ? clip.startUs + source - clip.inUs : Infinity

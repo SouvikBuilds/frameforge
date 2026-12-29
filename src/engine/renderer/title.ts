@@ -1,7 +1,8 @@
 import { fonts } from '../../config/fonts'
-import type { Pose, Title } from '../../types/project'
+import type { Title } from '../../types/project'
+import type { State } from '../timeline'
 type Surface = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D
-export type TitleState = { title: Title; localUs: number; durationUs: number; pose: Pose }
+export type TitleState = { title: Title; localUs: number; durationUs: number; pose: State }
 
 const boxWidth = 0.9
 const lineHeight = 1.2
@@ -96,7 +97,8 @@ let layer: OffscreenCanvasRenderingContext2D | null = null
 /** Sizes and offsets are fractions of the canvas, so a title keeps its place at any resolution. */
 export function drawTitle(target: Surface, { title, localUs, durationUs, pose }: TitleState) {
   const { width: w, height: h } = target.canvas
-  const { opacity, shift, scale: animated, words } = animate(title, localUs, durationUs)
+  const { opacity: shown, shift, scale: animated, words } = animate(title, localUs, durationUs)
+  const opacity = shown * pose.opacity
   if (opacity <= 0 || words <= 0 || !title.text.trim()) return
   // Overlapping parts are drawn solid on their own surface first, so they fade as one.
   const layered = title.outline > 0 || title.shadow > 0 || title.box > 0
@@ -115,6 +117,7 @@ export function drawTitle(target: Surface, { title, localUs, durationUs, pose }:
   if (!layered) ctx.globalAlpha = opacity
   const lines = wrap(title.text, boxWidth * w, (s) => ctx.measureText(s).width)
   ctx.translate(w / 2 + (title.x + pose.x) * w, h / 2 + (title.y + pose.y) * h + shift * 0.08 * h)
+  ctx.rotate((pose.rotation * Math.PI) / 180)
   ctx.scale(scale, scale)
   const side = { left: -0.5, center: 0, right: 0.5 }[title.align]
   const x = side * boxWidth * w

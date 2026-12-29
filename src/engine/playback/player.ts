@@ -218,7 +218,7 @@ export class Player {
       const incoming = shown(layer),
         outgoing = layer.kind === 'dissolve' && shown(layer.outgoing)
       if (layer.kind === 'dissolve' && incoming && outgoing)
-        return [{ outgoing, incoming, progress: layer.progress }]
+        return [{ outgoing, incoming, progress: layer.progress, kind: layer.transition }]
       return incoming ? [incoming] : []
     })
     try {

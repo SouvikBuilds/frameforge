@@ -13,6 +13,8 @@ const suites = [
   'storage',
   'quotes',
   'effects',
+  'keyframes',
+  'blend',
 ]
 const codes = await Promise.all(
   suites.map(

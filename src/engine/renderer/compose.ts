@@ -1,23 +1,26 @@
-import type { Clip, Look, Project, TitleClip, Visual } from '../../types/project'
+import type { BlendMode, Clip, Look, Project, TitleClip, Transition, Visual } from '../../types/project'
 import { poseAt } from '../timeline'
 import { grade, isPlain } from './grade'
 import { drawTitle, type TitleState } from './title'
 type Surface = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D
 type Picture = HTMLVideoElement | HTMLCanvasElement | OffscreenCanvas
-type Shown = { image: Picture; visual: Visual; look: Look }
-export type Drawable = Shown | { outgoing: Shown; incoming: Shown; progress: number } | TitleState
+type Shown = { image: Picture; visual: Visual; look: Look; blend: BlendMode }
+type Joined = { outgoing: Shown; incoming: Shown; progress: number; kind: Transition }
+export type Drawable = Shown | Joined | TitleState
 
 /** A clip's picture as it looks at a timeline time. */
 export function shownAt(image: Picture, clip: Clip, t: number): Shown {
-  const { visual, look } = clip,
+  const { visual, look, blend } = clip,
     pose = poseAt(clip, t)
   const moved = {
     ...visual,
     scale: visual.scale * pose.scale,
     x: visual.x + pose.x,
     y: visual.y + pose.y,
+    rotation: visual.rotation + pose.rotation,
+    opacity: visual.opacity * pose.opacity,
   }
-  return { image, visual: moved, look }
+  return { image, visual: moved, look, blend }
 }
 export const titleAt = (clip: TitleClip, t: number): TitleState => ({
   title: clip.title,
@@ -61,30 +64,98 @@ function drawPicture(ctx: Surface, { image, visual, look }: Shown, level = 1) {
   ctx.drawImage(picture, s.x, s.y, s.w, s.h, d.x, d.y, d.w, d.h)
   ctx.restore()
 }
+const smooth = (n: number) => n * n * (3 - 2 * n)
+/** Draws a picture inside the canvas area after moving and scaling that area around its centre. */
+function drawFrame(ctx: Surface, shown: Shown, { x = 0, scale = 1, level = 1 }) {
+  const { width, height } = ctx.canvas
+  ctx.save()
+  ctx.translate(x, 0)
+  ctx.beginPath()
+  ctx.rect(0, 0, width, height)
+  ctx.clip()
+  ctx.translate(width / 2, height / 2)
+  ctx.scale(scale, scale)
+  ctx.translate(-width / 2, -height / 2)
+  drawPicture(ctx, shown, level)
+  ctx.restore()
+}
+/** Adds both pictures in proportion, so nothing darkens halfway. */
+function crossfade(ctx: Surface, { outgoing, incoming, progress }: Joined, zoom = 0) {
+  const n = smooth(progress)
+  drawFrame(ctx, outgoing, { level: 1 - progress, scale: 1 + zoom * n })
+  ctx.globalCompositeOperation = 'lighter'
+  drawFrame(ctx, incoming, { level: progress, scale: 1 + zoom * (1 - n) })
+}
+/** Fades the picture to a color and back. Transparent parts stay transparent. */
+function throughColor(ctx: Surface, { outgoing, incoming, progress }: Joined, color: string) {
+  drawPicture(ctx, progress < 0.5 ? outgoing : incoming)
+  ctx.globalCompositeOperation = 'source-atop'
+  ctx.globalAlpha = 1 - Math.abs(2 * progress - 1)
+  ctx.fillStyle = color
+  ctx.fillRect(0, 0, ctx.canvas.width, ctx.canvas.height)
+}
+/** Shows the incoming picture inside an area and the outgoing one everywhere else. */
+function reveal(ctx: Surface, { outgoing, incoming }: Joined, area: () => void) {
+  drawPicture(ctx, outgoing)
+  ctx.beginPath()
+  area()
+  ctx.clip()
+  ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height)
+  drawPicture(ctx, incoming)
+}
+const drawTransition: Record<Transition, (ctx: Surface, joined: Joined) => void> = {
+  dissolve: (ctx, joined) => crossfade(ctx, joined),
+  zoom: (ctx, joined) => crossfade(ctx, joined, 0.5),
+  black: (ctx, joined) => throughColor(ctx, joined, '#000000'),
+  white: (ctx, joined) => throughColor(ctx, joined, '#ffffff'),
+  wipe: (ctx, joined) =>
+    reveal(ctx, joined, () => ctx.rect(0, 0, joined.progress * ctx.canvas.width, ctx.canvas.height)),
+  circle(ctx, joined) {
+    const { width, height } = ctx.canvas
+    const radius = (smooth(joined.progress) * Math.hypot(width, height)) / 2
+    reveal(ctx, joined, () => ctx.arc(width / 2, height / 2, radius, 0, 2 * Math.PI))
+  },
+  push(ctx, { outgoing, incoming, progress }) {
+    const { width } = ctx.canvas,
+      x = Math.round(smooth(progress) * width)
+    drawFrame(ctx, outgoing, { x: -x })
+    drawFrame(ctx, incoming, { x: width - x })
+  },
+}
 let scratch: OffscreenCanvasRenderingContext2D | null = null
 /**
- * Adds both pictures in proportion on a transparent surface, then places the result. The layers below show
- * through only where the clips themselves are transparent, so nothing darkens halfway.
+ * Draws a transition on a transparent surface, then places the result. The layers below show through only
+ * where the clips themselves are transparent.
  */
-function drawDissolve(ctx: Surface, outgoing: Shown, incoming: Shown, progress: number) {
+function drawJoined(ctx: Surface, joined: Joined) {
   const { width, height } = ctx.canvas
   if (scratch?.canvas.width !== width || scratch.canvas.height !== height)
     scratch = new OffscreenCanvas(width, height).getContext('2d')
   if (!scratch) throw Error('Offscreen rendering unavailable.')
-  scratch.globalCompositeOperation = 'source-over'
   scratch.clearRect(0, 0, width, height)
-  drawPicture(scratch, outgoing, 1 - progress)
-  scratch.globalCompositeOperation = 'lighter'
-  drawPicture(scratch, incoming, progress)
+  scratch.save()
+  drawTransition[joined.kind](scratch, joined)
+  scratch.restore()
   ctx.drawImage(scratch.canvas, 0, 0)
+}
+const blendOf = (layer: Drawable) => {
+  if ('title' in layer) return 'normal'
+  // During a transition the clip that covers more of it decides.
+  if ('outgoing' in layer) return (layer.progress < 0.5 ? layer.outgoing : layer.incoming).blend
+  return layer.blend
 }
 /** Clears to the background and draws layers from bottom to top. Used by preview and export. */
 export function compose(ctx: Surface, layers: readonly Drawable[], settings: Project['canvas']) {
   ctx.fillStyle = settings.background
   ctx.fillRect(0, 0, ctx.canvas.width, ctx.canvas.height)
-  for (const layer of layers) {
+  layers.forEach((layer, i) => {
+    const blend = blendOf(layer)
+    ctx.save()
+    // The bottom layer has nothing to blend with. Multiplying with the background would hide it.
+    if (i && blend !== 'normal') ctx.globalCompositeOperation = blend
     if ('title' in layer) drawTitle(ctx, layer)
-    else if ('outgoing' in layer) drawDissolve(ctx, layer.outgoing, layer.incoming, layer.progress)
+    else if ('outgoing' in layer) drawJoined(ctx, layer)
     else drawPicture(ctx, layer)
-  }
+    ctx.restore()
+  })
 }
