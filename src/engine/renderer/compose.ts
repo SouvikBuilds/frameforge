@@ -1,16 +1,17 @@
-import type { BlendMode, Clip, Look, Project, TitleClip, Transition, Visual } from '../../types/project'
+import type { BlendMode, Clip, Look, Mask, Project, TitleClip, Transition, Visual } from '../../types/project'
 import { poseAt } from '../timeline'
 import { grade, isPlain } from './grade'
+import { masked } from './shapes'
 import { drawTitle, type TitleState } from './title'
 type Surface = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D
 type Picture = HTMLVideoElement | HTMLCanvasElement | OffscreenCanvas
-type Shown = { image: Picture; visual: Visual; look: Look; blend: BlendMode }
+type Shown = { image: Picture; visual: Visual; look: Look; blend: BlendMode; mask: Mask | null }
 type Joined = { outgoing: Shown; incoming: Shown; progress: number; kind: Transition }
 export type Drawable = Shown | Joined | TitleState
 
 /** A clip's picture as it looks at a timeline time. */
 export function shownAt(image: Picture, clip: Clip, t: number): Shown {
-  const { visual, look, blend } = clip,
+  const { visual, look, blend, mask } = clip,
     pose = poseAt(clip, t)
   const moved = {
     ...visual,
@@ -20,7 +21,7 @@ export function shownAt(image: Picture, clip: Clip, t: number): Shown {
     rotation: visual.rotation + pose.rotation,
     opacity: visual.opacity * pose.opacity,
   }
-  return { image, visual: moved, look, blend }
+  return { image, visual: moved, look, blend, mask }
 }
 export const titleAt = (clip: TitleClip, t: number): TitleState => ({
   title: clip.title,
@@ -49,13 +50,14 @@ export function place(width: number, height: number, v: Visual, w: number, h: nu
     target: { x: (left - v.anchorX) * dw, y: (top - v.anchorY) * dh, w: keepX * dw, h: keepY * dh },
   }
 }
-function drawPicture(ctx: Surface, { image, visual, look }: Shown, level = 1) {
+function drawPicture(ctx: Surface, { image, visual, look, mask }: Shown, level = 1) {
   const { width: w, height: h } = ctx.canvas
   const width = 'videoWidth' in image ? image.videoWidth : image.width
   const height = 'videoHeight' in image ? image.videoHeight : image.height
   if (!width || !height || !(visual.opacity * level)) return
   const { pivot, angle, scale, source: s, target: d } = place(width, height, visual, w, h)
-  const picture = isPlain(look) ? image : grade(image, width, height, look)
+  const graded = isPlain(look) ? image : grade(image, width, height, look)
+  const picture = mask ? masked(graded, mask, width, height) : graded
   ctx.save()
   ctx.globalAlpha = visual.opacity * level
   ctx.translate(pivot.x, pivot.y)

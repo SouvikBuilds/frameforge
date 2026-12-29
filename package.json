@@ -15,9 +15,10 @@
     "preview": "vite preview",
     "test:e2e": "node e2e/all.mjs",
     "test:speech": "node e2e/speech.mjs",
+    "test:background": "node e2e/background.mjs",
     "test:safari": "node e2e/safari.mjs",
     "test:browser-page": "node e2e/browser-check.mjs",
-    "build:web": "npm run typecheck && node scripts/notices.mjs && vite build",
+    "build:web": "npm run typecheck && node scripts/notices.mjs && vite build && node scripts/offline.mjs",
     "test:outputs": "node e2e/fixture.mjs && node e2e/inspect.mjs docs/verification/trimmed.mp4 && node e2e/inspect.mjs docs/verification/trimmed.webm"
   },
   "dependencies": {

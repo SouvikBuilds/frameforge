@@ -1,14 +1,13 @@
 import { useEffect, useRef, useState } from 'react'
-import { recognizeSpeech } from '../../engine/speech/client'
+import { runTool, soundOnly } from '../../engine/tools/client'
+import { stages, type ToolResult } from '../../engine/tools/job'
 import { languageIds, languages, runs, type LanguageId } from '../../engine/speech/models'
 import { deleteModels, storedModelFiles } from '../../engine/speech/store'
-import type { SpeechResult } from '../../engine/speech/transcribe'
 import { addSubtitles, explain, useEditor } from '../../stores/editor'
 import { Dialog } from '../ui/dialog'
 import { Button } from '../ui/button'
 
-type Progress = Extract<SpeechResult, { stage: string }>
-const stages = { sound: 'Reading the sound', download: 'Preparing the speech model', listen: 'Listening' }
+type Progress = Extract<ToolResult, { stage: string }>
 export function Subtitles({ close }: { close: () => void }) {
   const project = useEditor((s) => s.history.project)
   const sources = useEditor((s) => s.timeline.sources).filter((l) => l.spans.some((s) => s.asset.audio))
@@ -33,17 +32,25 @@ export function Subtitles({ close }: { close: () => void }) {
     fail('')
     try {
       setProgress({ stage: 'sound', fraction: 0 })
-      stop.current = recognizeSpeech(project, trackId, language, (result) => {
-        if ('stage' in result) {
-          setProgress(result)
-          return
-        }
-        stop.current = null
-        setProgress(null)
-        if ('error' in result) fail(result.error)
-        else if (addSubtitles(result.words, languages[language].language === 'bengali')) close()
-        check()
-      })
+      stop.current = runTool(
+        { task: 'words', project: soundOnly(project, trackId), language },
+        project,
+        (result) => {
+          if ('stage' in result) {
+            setProgress(result)
+            return
+          }
+          stop.current = null
+          setProgress(null)
+          if ('error' in result) fail(result.error)
+          else if (
+            'words' in result &&
+            addSubtitles(result.words, languages[language].language === 'bengali')
+          )
+            close()
+          check()
+        },
+      )
     } catch (e) {
       setProgress(null)
       fail(explain(e))
@@ -113,7 +120,7 @@ export function Subtitles({ close }: { close: () => void }) {
           variant="outline"
           onClick={() => void deleteModels().then(check, (e) => fail(explain(e)))}
         >
-          Delete downloaded speech models
+          Delete downloaded models
         </Button>
       )}
     </Dialog>

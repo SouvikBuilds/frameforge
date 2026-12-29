@@ -2,7 +2,7 @@
 export const SPEECH_RATE = 16000
 const frame = SPEECH_RATE / 50
 /** Loudness of every 20 ms. */
-function loudness(sound: Float32Array) {
+export function loudness(sound: Float32Array) {
   const out = new Float32Array(Math.ceil(sound.length / frame))
   for (let i = 0; i < out.length; i++) {
     const part = sound.subarray(i * frame, (i + 1) * frame)

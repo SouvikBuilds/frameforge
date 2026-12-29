@@ -2,7 +2,7 @@
 import { strict as assert } from 'node:assert'
 import { writeFileSync } from 'node:fs'
 import { dir, generate } from './fixture.mjs'
-import { editorUrl, exportFile, frames, launch } from './helpers.mjs'
+import { drawn, editorUrl, exportFile, frames, launch } from './helpers.mjs'
 generate()
 const live = !!process.env.LIVE_QUOTES
 const list = Array.from({ length: 60 }, (_, i) => ({
@@ -105,7 +105,7 @@ try {
     await size.blur()
     await page.keyboard.press('Home')
     for (let i = 0; i < 24; i++) await page.keyboard.press('ArrowRight')
-    await page.waitForTimeout(200)
+    await drawn(page)
     const file = dir + '/quotes-' + name + '.mp4'
     await exportFile(app, 'MP4 · H.264 + AAC', file)
     match[name] = await overlap(name, file, 24)

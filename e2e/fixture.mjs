@@ -1,10 +1,12 @@
-import { mkdirSync, renameSync } from 'node:fs'
+import { existsSync, mkdirSync, renameSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
 export const dir = '.test-results'
 export const fixture = dir + '/fixture.mp4'
-export function generate() {
+/** Makes the clip once. Suites run side by side, and a browser cannot read a file that was replaced. */
+export function generate(again = false) {
+  if (!again && existsSync(fixture)) return
   mkdirSync(dir, { recursive: true })
-  // Suites run in parallel. Replace the file in one step so no reader sees a partial one.
+  // Put in place in one step, so no reader sees a partial file.
   const partial = dir + '/fixture-' + process.pid + '.mp4'
   execFileSync('ffmpeg', [
     '-loglevel',
@@ -35,4 +37,4 @@ export function generate() {
   renameSync(partial, fixture)
 }
 
-if (process.argv[1]?.endsWith('/fixture.mjs')) generate()
+if (process.argv[1]?.endsWith('/fixture.mjs')) generate(true)

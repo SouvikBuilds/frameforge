@@ -1,7 +1,7 @@
 // Three titles, two at once. Text pixels are isolated by comparing with the same project without titles.
 import { strict as assert } from 'node:assert'
 import { dir, fixture, generate } from './fixture.mjs'
-import { editorUrl, exportFile, frames, launch, pcm, tone } from './helpers.mjs'
+import { drawn, editorUrl, exportFile, frames, launch, pcm, tone } from './helpers.mjs'
 generate()
 const W = 480,
   H = 270
@@ -15,6 +15,7 @@ function mask(shown, plain, top = 0, bottom = H) {
   return out
 }
 function bounds(set) {
+  assert.ok(set.size && set.size < (W * H) / 2, 'A title cannot change ' + set.size + ' pixels')
   const x = [...set].map((i) => i % W),
     y = [...set].map((i) => Math.floor(i / W))
   return { left: Math.min(...x), right: Math.max(...x), top: Math.min(...y), bottom: Math.max(...y) }
@@ -49,7 +50,7 @@ try {
   const goTo = async (frame) => {
     await page.keyboard.press('Home')
     for (let i = 0; i < frame; i++) await page.keyboard.press('ArrowRight')
-    await page.waitForTimeout(150)
+    await drawn(page)
   }
   const shot = async () =>
     Buffer.from(

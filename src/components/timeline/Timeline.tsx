@@ -24,7 +24,10 @@ import {
   LockOpen,
   Plus,
   Quote,
+  AudioLines,
   Captions,
+  Shapes,
+  Volume1,
   Type,
   X,
 } from 'lucide-react'
@@ -66,6 +69,7 @@ import { player } from '../../engine/playback/player'
 import { Waveform } from './Waveform'
 import { media } from '../../engine/media/library'
 import { drop } from '../media/Library'
+import type { Modal } from '../editor/Toolbar'
 import { useClock } from '../../hooks/useClock'
 
 const snapKey = 'frameforge-snap'
@@ -87,10 +91,9 @@ type Drag = { id: string; trackId: string; start: number }
 type Zoom = {
   zoom: number
   setZoom: (value: number) => void
-  openQuotes: () => void
-  openSubtitles: () => void
+  open: (value: Modal) => void
 }
-export function Timeline({ zoom, setZoom, openQuotes, openSubtitles }: Zoom) {
+export function Timeline({ zoom, setZoom, open }: Zoom) {
   const p = useEditor((s) => s.history.project),
     t = useEditor((s) => s.timeline)
   const selected = useEditor((s) => s.selected),
@@ -255,11 +258,20 @@ export function Timeline({ zoom, setZoom, openQuotes, openSubtitles }: Zoom) {
           <Type />
           Title
         </Button>
-        <Button title="Add a quote" onClick={openQuotes}>
+        <Button title="Add a quote" onClick={() => open('quotes')}>
           <Quote />
         </Button>
-        <Button title="Automatic subtitles" onClick={openSubtitles}>
+        <Button title="Shapes and stickers" onClick={() => open('elements')}>
+          <Shapes />
+        </Button>
+        <Button title="Automatic subtitles" onClick={() => open('subtitles')}>
           <Captions />
+        </Button>
+        <Button title="Cut silent parts" onClick={() => open('silence')}>
+          <AudioLines />
+        </Button>
+        <Button title="Lower music under speech" onClick={() => open('duck')}>
+          <Volume1 />
         </Button>
         <CutButton />
         <Button title="Duplicate clip" disabled={fixed} onClick={duplicate}>
@@ -560,7 +572,14 @@ function ClipBlock({ span, before, after, pps, active, locked, fps }: BlockProps
     // Titles and audio keep their place when an edge moves. Video clips ripple.
     free = span.kind !== 'media',
     entry = title ? undefined : media(span.asset),
-    name = title ? span.clip.title.text.trim().replace(/\s+/g, ' ') || 'Empty title' : span.asset.name
+    graphic = title ? span.clip.title.graphic : null,
+    name = !title
+      ? span.asset.name
+      : graphic
+        ? graphic.kind === 'image'
+          ? 'Picture'
+          : graphic.kind[0]!.toUpperCase() + graphic.kind.slice(1)
+        : span.clip.title.text.trim().replace(/\s+/g, ' ') || 'Empty title'
   const [drag, dragTo] = useState<{ edge: Edge; delta: number } | null>(null)
   function handle(e: PointerEvent<HTMLDivElement>, edge: Edge) {
     e.stopPropagation()
@@ -620,7 +639,7 @@ function ClipBlock({ span, before, after, pps, active, locked, fps }: BlockProps
       style={{ left: (from * pps) / US, width: Math.max(2, ((to - from) * pps) / US) }}
     >
       <div className="clip-label">
-        {title ? <Type /> : span.kind === 'audio' ? <Music /> : <ClipIcon />}
+        {graphic ? <Shapes /> : title ? <Type /> : span.kind === 'audio' ? <Music /> : <ClipIcon />}
         <span className="truncate">{name}</span>
         {!title && span.clip.speed !== 1 && <span>{+span.clip.speed.toFixed(2)}×</span>}
         {drag && <span>{frameAt(to - from, fps)}f</span>}

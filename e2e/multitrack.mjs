@@ -2,7 +2,7 @@
 import { strict as assert } from 'node:assert'
 import { execFileSync } from 'node:child_process'
 import { dir, fixture, generate } from './fixture.mjs'
-import { editorUrl, exportFile, frames, launch, pcm, probe, tone } from './helpers.mjs'
+import { drawn, editorUrl, exportFile, frames, launch, pcm, probe, tone } from './helpers.mjs'
 
 const W = 480,
   H = 270,
@@ -104,7 +104,7 @@ try {
   const preview = async (frame) => {
     await page.keyboard.press('Home')
     for (let i = 0; i < frame; i++) await page.keyboard.press('ArrowRight')
-    await page.waitForTimeout(250)
+    await drawn(page)
     return Buffer.from(
       await page.evaluate(() => {
         const c = document.querySelector('.picture canvas')
@@ -175,9 +175,9 @@ try {
   // A paused edit repaints without a seek. The playhead sits inside the overlay here.
   await page.keyboard.press('Home')
   for (let i = 0; i < 30; i++) await page.keyboard.press('ArrowRight')
-  await page.waitForTimeout(250)
+  await drawn(page)
   await setNumber('Opacity', 0)
-  await page.waitForTimeout(250)
+  await drawn(page)
   const probePreview = () =>
     page.evaluate(() => [
       ...document.querySelector('.picture canvas').getContext('2d').getImageData(360, 195, 1, 1).data,
@@ -185,7 +185,7 @@ try {
   const [, g, b] = await probePreview()
   assert.ok(g + b > 60, 'A transparent overlay must reveal the base layer')
   await byName('Undo (⌘/Ctrl Z)').click()
-  await page.waitForTimeout(250)
+  await drawn(page)
   near((await probePreview()).slice(0, 3), red, 30, 'overlay after undo')
 
   // A locked track rejects a delete, and its fields are disabled.

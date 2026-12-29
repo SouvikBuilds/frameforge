@@ -1,6 +1,15 @@
 import type { BlendMode, Key, Look, SteadyMotion, Transition } from '../types/project'
 
-const plain: Look = { brightness: 0, contrast: 0, saturation: 0, warmth: 0, fade: 0, vignette: 0 }
+const plain: Look = {
+  brightness: 0,
+  contrast: 0,
+  saturation: 0,
+  warmth: 0,
+  fade: 0,
+  vignette: 0,
+  lut: null,
+  lutAmount: 1,
+}
 export const newLook = (): Look => ({ ...plain })
 /** Filters are starting points. They only set the sliders, so every value stays editable. */
 export const looks: Record<string, Look> = {

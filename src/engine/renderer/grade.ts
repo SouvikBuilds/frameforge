@@ -1,4 +1,5 @@
 import type { Look } from '../../types/project'
+import { tableOf, type Table } from './resources'
 
 const vertex = `#version 300 es
 out vec2 uv;
@@ -9,9 +10,12 @@ void main() {
 // Works on display values, in the order of the sliders.
 const fragment = `#version 300 es
 precision highp float;
+precision highp sampler3D;
 in vec2 uv;
 out vec4 color;
 uniform sampler2D picture;
+uniform sampler3D lut;
+uniform float lutSize, lutAmount;
 uniform float brightness, contrast, saturation, warmth, fade, vignette;
 void main() {
   vec4 source = texture(picture, uv);
@@ -19,7 +23,9 @@ void main() {
   c = (c - 0.5) * (1.0 + contrast) + 0.5;
   c = mix(vec3(dot(c, vec3(0.2126, 0.7152, 0.0722))), c, 1.0 + saturation);
   c *= vec3(1.0 + 0.2 * warmth, 1.0, 1.0 - 0.2 * warmth);
-  c = clamp(c, 0.0, 1.0) * (1.0 - 0.25 * fade) + 0.15 * fade;
+  c = clamp(c, 0.0, 1.0);
+  if (lutAmount > 0.0) c = mix(c, texture(lut, (c * (lutSize - 1.0) + 0.5) / lutSize).rgb, lutAmount);
+  c = c * (1.0 - 0.25 * fade) + 0.15 * fade;
   c *= 1.0 - vignette * smoothstep(0.4, 1.0, length(uv - 0.5) * 1.41421356);
   color = vec4(c, source.a);
 }`
@@ -27,7 +33,8 @@ const names = ['brightness', 'contrast', 'saturation', 'warmth', 'fade', 'vignet
 type Grader = {
   gl: WebGL2RenderingContext
   canvas: OffscreenCanvas
-  uniforms: Record<(typeof names)[number], WebGLUniformLocation | null>
+  uniforms: Record<(typeof names)[number] | 'lutSize' | 'lutAmount', WebGLUniformLocation | null>
+  table: Table | null
 }
 let grader: Grader | null = null
 function create(): Grader {
@@ -53,12 +60,24 @@ function create(): Grader {
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE)
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
   gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true)
+  gl.uniform1i(gl.getUniformLocation(program, 'lut'), 1)
+  gl.activeTexture(gl.TEXTURE1)
+  gl.bindTexture(gl.TEXTURE_3D, gl.createTexture())
+  for (const [key, value] of [
+    [gl.TEXTURE_MIN_FILTER, gl.LINEAR],
+    [gl.TEXTURE_MAG_FILTER, gl.LINEAR],
+    [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE],
+    [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE],
+    [gl.TEXTURE_WRAP_R, gl.CLAMP_TO_EDGE],
+  ] as const)
+    gl.texParameteri(gl.TEXTURE_3D, key, value)
+  gl.activeTexture(gl.TEXTURE0)
   const uniforms = Object.fromEntries(
-    names.map((name) => [name, gl.getUniformLocation(program, name)]),
+    [...names, 'lutSize', 'lutAmount'].map((name) => [name, gl.getUniformLocation(program, name)]),
   ) as Grader['uniforms']
-  return { gl, canvas, uniforms }
+  return { gl, canvas, uniforms, table: null }
 }
-export const isPlain = (look: Look) => names.every((name) => look[name] === 0)
+export const isPlain = (look: Look) => !look.lut && names.every((name) => look[name] === 0)
 /** Returns the adjusted picture on a shared surface. Draw it before the next call. */
 export function grade(image: TexImageSource, width: number, height: number, look: Look) {
   // A lost context cannot be used again.
@@ -71,6 +90,20 @@ export function grade(image: TexImageSource, width: number, height: number, look
   }
   gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, image)
   for (const name of names) gl.uniform1f(uniforms[name], look[name])
+  const table = look.lut ? tableOf(look.lut) : undefined
+  if (look.lut && !table) throw Error('A color table is missing. Relink it in the media library.')
+  if (table && grader.table !== table) {
+    gl.activeTexture(gl.TEXTURE1)
+    // The picture is flipped on upload. The table must not be.
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false)
+    const { size, data } = table
+    gl.texImage3D(gl.TEXTURE_3D, 0, gl.RGBA8, size, size, size, 0, gl.RGBA, gl.UNSIGNED_BYTE, data)
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true)
+    gl.activeTexture(gl.TEXTURE0)
+    grader.table = table
+  }
+  gl.uniform1f(uniforms.lutSize, table?.size ?? 2)
+  gl.uniform1f(uniforms.lutAmount, table ? look.lutAmount : 0)
   gl.drawArrays(gl.TRIANGLES, 0, 3)
   if (gl.isContextLost()) throw Error('The graphics processor was reset. Try again.')
   return canvas

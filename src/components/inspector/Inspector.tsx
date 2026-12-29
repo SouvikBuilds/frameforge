@@ -23,6 +23,8 @@ import {
   AlignRight,
 } from 'lucide-react'
 import { Button } from '../ui/button'
+import { Field, NumberField, SliderField } from './fields'
+import { FollowPanel, GraphicPanel, MaskPanel, SoundTools, StyleField, VideoTools } from './extras'
 import { change, muteAll, select, trimEdge, useEditor } from '../../stores/editor'
 import { media } from '../../engine/media/library'
 import {
@@ -84,54 +86,6 @@ import {
   type Transition,
   type Visual,
 } from '../../types/project'
-function Field({ label, value }: { label: string; value: string }) {
-  return (
-    <div className="field">
-      <span>{label}</span>
-      <b>{value}</b>
-    </div>
-  )
-}
-type NumberProps = {
-  label: string
-  value: number
-  unit?: string
-  min?: number
-  max?: number
-  disabled?: boolean
-  commit: (value: number) => void
-}
-/** Commits on Enter or blur, so typing a value creates one undo step. */
-function NumberField({ label, value, unit = '', min, max, disabled, commit }: NumberProps) {
-  const shown = +value.toFixed(3)
-  return (
-    <div className="field">
-      <span>
-        {label}
-        {unit && ' (' + unit + ')'}
-      </span>
-      <input
-        className="number"
-        aria-label={label}
-        type="number"
-        step="any"
-        key={shown}
-        min={min}
-        max={max}
-        disabled={disabled}
-        defaultValue={shown}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter') e.currentTarget.blur()
-        }}
-        onBlur={(e) => {
-          const next = Math.min(max ?? Infinity, Math.max(min ?? -Infinity, e.target.valueAsNumber))
-          if (Number.isFinite(next) && next !== shown) commit(next)
-          else e.target.value = String(shown)
-        }}
-      />
-    </div>
-  )
-}
 export function Inspector() {
   const p = useEditor((s) => s.history.project),
     t = useEditor((s) => s.timeline),
@@ -405,6 +359,8 @@ function ClipPanel({
         </div>
         {clip.blend !== 'normal' && <p className="hint">Mixes this clip with the tracks below it.</p>}
       </div>
+      <MaskPanel clip={clip} locked={locked} />
+      <VideoTools asset={asset} locked={locked} />
       <TransformPanel id={clip.id} visual={clip.visual} canvas={canvas} locked={locked} />
       <div className="group">
         <h3>Source details</h3>
@@ -467,6 +423,7 @@ function PacePanel({ clip, sound, locked }: PaceProps) {
           change={(n) => change((p) => setGain(p, clip.id, n / 100), 'gain' + clip.id + visit.current)}
         />
       )}
+      {sound && <SoundTools clip={clip} locked={locked} />}
     </div>
   )
 }
@@ -547,36 +504,6 @@ const animations: Record<Title['enter']['type'], string> = {
   words: 'Word by word',
 }
 type TitleProps = { span: TitleSpan; canvas: Project['canvas']; locked: boolean }
-type SliderProps = {
-  label: string
-  value: number
-  min: number
-  max: number
-  disabled: boolean
-  /** Starts a new undo step. */
-  begin: () => void
-  change: (value: number) => void
-}
-function SliderField({ label, value, min, max, disabled, begin, change }: SliderProps) {
-  const shown = Math.round(value)
-  return (
-    <label className="field slider">
-      <span>{label}</span>
-      <input
-        type="range"
-        aria-label={label}
-        min={min}
-        max={max}
-        disabled={disabled}
-        value={shown}
-        onPointerDown={begin}
-        onFocus={begin}
-        onChange={(e) => change(+e.target.value)}
-      />
-      <b>{shown}</b>
-    </label>
-  )
-}
 const sliders = [
   ['brightness', 'Brightness', -100],
   ['contrast', 'Contrast', -100],
@@ -587,7 +514,9 @@ const sliders = [
 ] as const
 function LookPanel({ id, look, locked }: { id: string; look: Look; locked: boolean }) {
   const visit = useRef(0)
-  const filter = nameOf(looks, look)
+  const { lut, lutAmount } = look
+  // The style has its own field, so it does not decide the name of the filter.
+  const filter = nameOf(looks, { ...look, lut: null, lutAmount: 1 })
   return (
     <div className="group">
       <div className="row justify-between">
@@ -597,7 +526,7 @@ function LookPanel({ id, look, locked }: { id: string; look: Look; locked: boole
         </h3>
         <Button
           title="Reset color"
-          disabled={locked || filter === 'None'}
+          disabled={locked || (filter === 'None' && !lut)}
           onClick={() => change((p) => setLook(p, id, looks.None!))}
         >
           <RotateCcw />
@@ -609,7 +538,7 @@ function LookPanel({ id, look, locked }: { id: string; look: Look; locked: boole
           id="filter"
           disabled={locked}
           value={filter ?? ''}
-          onChange={(e) => change((p) => setLook(p, id, looks[e.target.value]!))}
+          onChange={(e) => change((p) => setLook(p, id, { ...looks[e.target.value]!, lut, lutAmount }))}
         >
           {!filter && (
             <option value="" disabled>
@@ -621,6 +550,7 @@ function LookPanel({ id, look, locked }: { id: string; look: Look; locked: boole
           ))}
         </select>
       </div>
+      <StyleField id={id} look={look} locked={locked} />
       {sliders.map(([key, label, min]) => (
         <SliderField
           key={key}
@@ -840,19 +770,21 @@ function TitlePanel({ span, canvas, locked }: TitleProps) {
       <div className="group">
         <h3>
           <Type />
-          Title
+          {title.graphic ? 'Shape or picture' : 'Title'}
         </h3>
         {locked && <p className="hint">Unlock the track to edit this title.</p>}
-        <textarea
-          className="title-text"
-          aria-label="Title text"
-          rows={3}
-          maxLength={2000}
-          disabled={locked}
-          value={title.text}
-          onFocus={begin}
-          onChange={(e) => set({ text: e.target.value }, 'text')}
-        />
+        {!title.graphic && (
+          <textarea
+            className="title-text"
+            aria-label="Title text"
+            rows={3}
+            maxLength={2000}
+            disabled={locked}
+            value={title.text}
+            onFocus={begin}
+            onChange={(e) => set({ text: e.target.value }, 'text')}
+          />
+        )}
         <NumberField
           label="Start"
           unit="s"
@@ -877,66 +809,75 @@ function TitlePanel({ span, canvas, locked }: TitleProps) {
           <Move />
           Style
         </h3>
-        <div className="field">
-          <label htmlFor="font">Font</label>
-          <select
-            id="font"
-            disabled={locked}
-            value={title.font}
-            onChange={(e) => set({ font: e.target.value as FontId })}
-          >
-            {[true, false].map((bundled) => (
-              <optgroup
-                key={String(bundled)}
-                label={bundled ? 'Same on every computer' : 'From this computer'}
-              >
-                {fontIds
-                  .filter((font) => fonts[font].bundled === bundled)
-                  .map((font) => (
-                    <option key={font} value={font}>
-                      {fonts[font].name}
-                    </option>
-                  ))}
-              </optgroup>
-            ))}
-          </select>
-        </div>
-        <NumberField
-          label="Size"
-          unit="px"
-          min={canvas.height * 0.01}
-          max={canvas.height}
-          disabled={locked}
-          value={title.size * canvas.height}
-          commit={(n) => set({ size: n / canvas.height })}
-        />
-        <div className="field">
-          <label htmlFor="color">Color</label>
-          <input
-            id="color"
-            type="color"
-            disabled={locked}
-            value={title.color}
-            onFocus={begin}
-            onChange={(e) => set({ color: e.target.value.toLowerCase() }, 'color')}
-          />
-        </div>
-        <div className="field">
-          Alignment
-          <div className="row">
-            {alignments.map(([align, Icon]) => (
-              <Button
-                key={align}
-                title={'Align ' + align}
-                aria-pressed={title.align === align}
+        {title.graphic && <GraphicPanel graphic={title.graphic} canvas={canvas} locked={locked} set={set} />}
+        {!title.graphic && (
+          <>
+            <div className="field">
+              <label htmlFor="font">Font</label>
+              <select
+                id="font"
                 disabled={locked}
-                onClick={() => set({ align })}
+                value={title.font}
+                onChange={(e) => set({ font: e.target.value as FontId })}
               >
-                <Icon />
-              </Button>
-            ))}
+                {[true, false].map((bundled) => (
+                  <optgroup
+                    key={String(bundled)}
+                    label={bundled ? 'Same on every computer' : 'From this computer'}
+                  >
+                    {fontIds
+                      .filter((font) => fonts[font].bundled === bundled)
+                      .map((font) => (
+                        <option key={font} value={font}>
+                          {fonts[font].name}
+                        </option>
+                      ))}
+                  </optgroup>
+                ))}
+              </select>
+            </div>
+            <NumberField
+              label="Size"
+              unit="px"
+              min={canvas.height * 0.01}
+              max={canvas.height}
+              disabled={locked}
+              value={title.size * canvas.height}
+              commit={(n) => set({ size: n / canvas.height })}
+            />
+          </>
+        )}
+        {title.graphic?.kind !== 'image' && (
+          <div className="field">
+            <label htmlFor="color">Color</label>
+            <input
+              id="color"
+              type="color"
+              disabled={locked}
+              value={title.color}
+              onFocus={begin}
+              onChange={(e) => set({ color: e.target.value.toLowerCase() }, 'color')}
+            />
           </div>
-        </div>
+        )}
+        {!title.graphic && (
+          <div className="field">
+            Alignment
+            <div className="row">
+              {alignments.map(([align, Icon]) => (
+                <Button
+                  key={align}
+                  title={'Align ' + align}
+                  aria-pressed={title.align === align}
+                  disabled={locked}
+                  onClick={() => set({ align })}
+                >
+                  <Icon />
+                </Button>
+              ))}
+            </div>
+          </div>
+        )}
         {(['x', 'y'] as const).map((axis) => {
           const size = axis === 'x' ? canvas.width : canvas.height
           return (
@@ -956,7 +897,7 @@ function TitlePanel({ span, canvas, locked }: TitleProps) {
       <div className="group">
         <h3>
           <Type />
-          Readability
+          {title.graphic ? 'Edges' : 'Readability'}
         </h3>
         {(
           [
@@ -964,18 +905,23 @@ function TitlePanel({ span, canvas, locked }: TitleProps) {
             ['outline', 'Outline', 30],
             ['box', 'Background box', 100],
           ] as const
-        ).map(([key, label, max]) => (
-          <SliderField
-            key={key}
-            label={label}
-            min={0}
-            max={max}
-            disabled={locked}
-            value={title[key] * 100}
-            begin={begin}
-            change={(n) => set({ [key]: n / 100 }, key)}
-          />
-        ))}
+        )
+          .filter(
+            ([key]) =>
+              !title.graphic || key === 'shadow' || (key === 'outline' && title.graphic.kind !== 'image'),
+          )
+          .map(([key, label, max]) => (
+            <SliderField
+              key={key}
+              label={label}
+              min={0}
+              max={max}
+              disabled={locked}
+              value={title[key] * 100}
+              begin={begin}
+              change={(n) => set({ [key]: n / 100 }, key)}
+            />
+          ))}
         {(
           [
             ['outlineColor', 'Outline color', title.outline],
@@ -983,7 +929,8 @@ function TitlePanel({ span, canvas, locked }: TitleProps) {
           ] as const
         ).map(
           ([key, label, used]) =>
-            used > 0 && (
+            used > 0 &&
+            !(title.graphic && key === 'boxColor') && (
               <div className="field" key={key}>
                 <label htmlFor={key}>{label}</label>
                 <input
@@ -998,16 +945,19 @@ function TitlePanel({ span, canvas, locked }: TitleProps) {
             ),
         )}
       </div>
-      <div className="group">
-        <Button
-          size="md"
-          variant="outline"
-          disabled={locked}
-          onClick={() => change((p) => styleTrack(p, id))}
-        >
-          Use this style on the whole track
-        </Button>
-      </div>
+      {!title.graphic && (
+        <div className="group">
+          <Button
+            size="md"
+            variant="outline"
+            disabled={locked}
+            onClick={() => change((p) => styleTrack(p, id))}
+          >
+            Use this style on the whole track
+          </Button>
+        </div>
+      )}
+      <FollowPanel locked={locked} />
       <MotionPanel clip={span.clip} moves={titleMoves} canvas={canvas} locked={locked} />
       <div className="group">
         <h3>

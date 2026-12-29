@@ -22,7 +22,7 @@ export default defineConfig(({ mode }) => {
     plugins: [react(), tailwindcss()],
     resolve: {
       alias: standalone
-        ? [{ find: /(export|speech)\.worker\.ts\?worker$/, replacement: '$1.worker.ts?worker&inline' }]
+        ? [{ find: /(export|media)\.worker\.ts\?worker$/, replacement: '$1.worker.ts?worker&inline' }]
         : [],
     },
     worker: { plugins: () => [externalSpeechProgram] },

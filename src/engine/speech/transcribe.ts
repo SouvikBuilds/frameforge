@@ -1,24 +1,17 @@
-import { env, pipeline, type AutomaticSpeechRecognitionPipeline } from '@huggingface/transformers'
-import type { Project } from '../../types/project'
+import { pipeline, type AutomaticSpeechRecognitionPipeline } from '@huggingface/transformers'
 import { audioParts } from '../audio/parts'
 import { RATE } from '../audio/rate'
 import { mix, sampleAt } from '../audio/render'
 import { openInput } from '../decoder/input'
 import { relayFor } from '../export/relay'
 import { compile, US } from '../timeline'
-import { languages, runtime, type LanguageId } from './models'
-import { pieces, SPEECH_RATE, spread, unstick, type Word } from './pieces'
-import { readModelFile, writeModelFile } from './store'
+import { prepareModels } from '../tools/models'
+import type { Report, Sound, ToolJob } from '../tools/job'
+import { languages, type LanguageId } from './models'
+import { loudness, pieces, SPEECH_RATE, spread, unstick, type Word } from './pieces'
 
-export type SpeechJob = {
-  project: Project
-  files: Record<string, File>
-  reader: MessagePort
-  language: LanguageId
-}
-export type SpeechResult =
-  { stage: 'sound' | 'download' | 'listen'; fraction: number } | { words: Word[] } | { error: string }
-type Report = (stage: 'sound' | 'download' | 'listen', fraction: number) => void
+type SpeechJob = Extract<ToolJob, { task: 'words' }>
+type SoundJob = Extract<ToolJob, { task: 'words' | 'sound' }>
 
 const step = RATE / SPEECH_RATE
 const taps = Float32Array.from({ length: 31 }, (_, i) => {
@@ -29,7 +22,7 @@ const taps = Float32Array.from({ length: 31 }, (_, i) => {
   return sinc * (0.54 + 0.46 * Math.cos((Math.PI * n) / 15.5))
 })
 /** The mix of the sequence as mono sound for the speech model. */
-export async function speechSound(job: SpeechJob, report: Report) {
+export async function speechSound(job: SoundJob, report: Report) {
   const timeline = compile(job.project)
   const total = sampleAt(timeline.total)
   const relay = await relayFor(job.files, job.reader)
@@ -48,75 +41,9 @@ export async function speechSound(job: SpeechJob, report: Report) {
   }
   return sound
 }
-async function download(url: string, seen: (bytes: number) => void) {
-  const stored = await readModelFile(url).catch(() => undefined)
-  if (stored) return stored
-  const response = await fetch(url, { credentials: 'omit', referrerPolicy: 'no-referrer' })
-  if (!response.ok || !response.body) throw Error('Download failed with status ' + response.status + '.')
-  const parts: Uint8Array<ArrayBuffer>[] = []
-  for await (const part of streamOf(response.body)) {
-    parts.push(part)
-    seen(part.length)
-  }
-  // Joined by hand. Safari cannot read a worker's own Blob when the editor was opened as a file.
-  const whole = new Uint8Array(parts.reduce((n, part) => n + part.length, 0))
-  let at = 0
-  for (const part of parts) {
-    whole.set(part, at)
-    at += part.length
-  }
-  return whole.buffer
-}
-async function* streamOf(body: ReadableStream<Uint8Array<ArrayBuffer>>) {
-  const reader = body.getReader()
-  for (let part = await reader.read(); !part.done; part = await reader.read()) yield part.value
-}
-const hex = (data: ArrayBuffer) =>
-  Array.from(new Uint8Array(data), (n) => n.toString(16).padStart(2, '0')).join('')
-/** Keeps a file for the next time. Without room for it, subtitles still work and download again later. */
-const keep = (url: string, data: ArrayBuffer) => writeModelFile(url, data).catch(() => undefined)
 async function load(id: LanguageId, report: Report) {
   const { model, revision, megabytes, dtype, device } = languages[id]
-  let bytes = 0
-  const seen = (n: number) => {
-    bytes += n
-    report('download', Math.min(0.99, bytes / (megabytes * 1e6)))
-  }
-  const program = await download(runtime.url, seen)
-  // Page storage and the network are both outside our control.
-  if (globalThis.crypto.subtle && hex(await crypto.subtle.digest('SHA-256', program)) !== runtime.sha256)
-    throw Error('The speech program does not match the expected version.')
-  await keep(runtime.url, program)
-  const wasm = env.backends.onnx.wasm!
-  wasm.wasmBinary = program
-  // The loader is part of this app. Only the checked bytes above come from the network.
-  wasm.wasmPaths = undefined
-  wasm.numThreads = 1
-  env.useWasmCache = false
-  env.useBrowserCache = false
-  env.useCustomCache = true
-  env.customCache = {
-    match: async (url: string) => {
-      if (!url.startsWith('https://')) return undefined
-      const data = await readModelFile(url).catch(() => undefined)
-      return data && new Response(data, { headers: { 'content-length': String(data.byteLength) } })
-    },
-    put: async (url: string, response: Response) => {
-      await keep(url, await response.arrayBuffer())
-    },
-  }
-  env.fetch = async (input: string | URL, init?: RequestInit) => {
-    const response = await fetch(input, { ...init, credentials: 'omit', referrerPolicy: 'no-referrer' })
-    if (!response.ok || !response.body) return response
-    const count = new TransformStream<Uint8Array, Uint8Array>({
-      transform(part, controller) {
-        seen(part.length)
-        controller.enqueue(part)
-      },
-    })
-    const { status, headers } = response
-    return new Response(response.body.pipeThrough(count), { status, headers })
-  }
+  await prepareModels(megabytes, report)
   return pipeline('automatic-speech-recognition', model, { dtype, device, revision })
 }
 type Output = { text: string; chunks?: { text: string; timestamp: [number, number | null] }[] }
@@ -168,4 +95,11 @@ export async function transcribe(job: SpeechJob, report: Report) {
   const words = await listen(recognize, sound, job.language, report)
   if (!words.length) throw Error('No words were recognized in the selected sound.')
   return words
+}
+/** Finds the passages with a voice. Pauses shorter than the given seconds belong to the passage. */
+export async function findSpeech(job: Extract<ToolJob, { task: 'sound' }>, report: Report): Promise<Sound> {
+  const sound = await speechSound(job, report)
+  const us = (samples: number) => Math.round((samples / SPEECH_RATE) * US)
+  const speech = pieces(sound, Infinity, job.pause).map((p) => ({ from: us(p.start), to: us(p.end) }))
+  return { speech, loudness: loudness(sound) }
 }

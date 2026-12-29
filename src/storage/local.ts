@@ -76,6 +76,8 @@ export const saveProject = (p: Project) =>
       settings.put(p.id, 'last')
     }
   })
+/** Storage key of the light copy of a file. */
+export const lightKey = (key: string) => key + '-light'
 async function mediaDir() {
   const root = await navigator.storage.getDirectory()
   return root.getDirectoryHandle('frameforge-media', { create: true })
@@ -95,6 +97,14 @@ export async function saveMedia(key: string, file: File, poster: Blob) {
   await write(['posters'], (tx) => {
     tx.objectStore('posters').put(poster, key)
   })
+}
+export async function removeMedia(key: string) {
+  await write(['files', 'posters'], (tx) => {
+    tx.objectStore('files').delete(key)
+    tx.objectStore('posters').delete(key)
+  })
+  const dir = await mediaDir().catch(() => null)
+  await dir?.removeEntry(key).catch(() => undefined)
 }
 export async function getMedia(key: string) {
   let file = await read<File>('files', key)
@@ -122,6 +132,7 @@ export async function deleteProject(id: string) {
     .filter((p) => idOf(p) === id)
     .flatMap(storageIds)
     .filter((key) => !retained.has(key))
+    .flatMap((key) => [key, lightKey(key)])
   await write(['projects', 'files', 'posters', 'settings'], (tx) => {
     tx.objectStore('projects').delete(id)
     // Backups exist since schema 2.
@@ -140,6 +151,11 @@ const dayMs = 86_400_000
 /** Exports write to a temporary file. After a day it can only be left over from a closed or crashed tab. */
 export const isStaleOutput = (name: string, modified: number, now: number) =>
   name.startsWith(outputPrefix) && now - modified > dayMs
+export const outputName = (id: string) => outputPrefix + id
+export async function removeOutput(name: string) {
+  const root = await navigator.storage?.getDirectory?.().catch(() => null)
+  await root?.removeEntry(name).catch(() => undefined)
+}
 export async function removeStaleOutputs() {
   const root = await navigator.storage.getDirectory()
   for await (const [name, handle] of root.entries()) {

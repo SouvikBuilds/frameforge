@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react'
 import { fadeGain } from '../../engine/audio/fade'
 import type { Peaks } from '../../engine/media/library'
-import type { AudioSpan } from '../../engine/timeline'
+import { pointGain, type AudioSpan } from '../../engine/timeline'
 
 const maxWidth = 2000
 /** Draws the used part of the file with its fades. The canvas is capped and stretches at high zoom. */
@@ -22,7 +22,10 @@ export function Waveform({ peaks, span, width }: { peaks: Peaks; span: AudioSpan
         last = Math.max(first + 1, Math.ceil(at(x + 1)))
       let peak = 0
       for (let i = first; i < last; i++) peak = Math.max(peak, peaks[i] ?? 0)
-      const level = Math.min(1, (peak / 255) * clip.gain)
+      const level = Math.min(
+        1,
+        (peak / 255) * clip.gain * pointGain(clip, clip.startUs + ((x + 0.5) / columns) * length),
+      )
       const tall = Math.max(1, level * fadeGain(((x + 0.5) / columns) * length, length, clip) * height)
       ctx.fillRect(x, (height - tall) / 2, 1, tall)
     }

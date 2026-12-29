@@ -112,6 +112,9 @@ describe('audio tracks', () => {
       durationUs: 4 * US,
       speed: 1,
       gain: 1,
+      levels: [],
+      clear: false,
+      mask: null,
     })
     expect(() => readProject(p)).toThrow('Invalid clip source')
   })

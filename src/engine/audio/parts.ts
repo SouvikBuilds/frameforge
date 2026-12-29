@@ -3,6 +3,7 @@ import { US, type SourceSpan, type Timeline } from '../timeline'
 import { levelAt } from './fade'
 import { RATE } from './rate'
 import { sampleAt, spanAudio, type Part } from './render'
+import { clearVoice } from './voice'
 
 export type OpenAsset = (id: string) => ReturnType<typeof openInput>
 /** Everything that can be heard, ready for the mixer. */
@@ -20,7 +21,8 @@ export function audioParts(timeline: Timeline, open: OpenAsset): Part[] {
             open: async function* () {
               const input = open(span.asset.id)
               try {
-                yield* spanAudio(span, await input.getPrimaryAudioTrack())
+                const sound = spanAudio(span, await input.getPrimaryAudioTrack())
+                yield* span.clip.clear ? clearVoice(sound) : sound
               } finally {
                 input.dispose()
               }

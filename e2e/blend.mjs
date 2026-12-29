@@ -3,7 +3,7 @@ import { strict as assert } from 'node:assert'
 import { execFileSync } from 'node:child_process'
 import { mkdirSync } from 'node:fs'
 import { dir } from './fixture.mjs'
-import { editorUrl, exportFile, frames, launch } from './helpers.mjs'
+import { drawn, editorUrl, exportFile, frames, launch } from './helpers.mjs'
 mkdirSync(dir, { recursive: true })
 const [W, H] = [480, 270]
 const make = (name, color) => {
@@ -39,7 +39,7 @@ const formulas = {
 }
 try {
   const preview = async () => {
-    await page.waitForTimeout(150)
+    await drawn(page)
     return page.evaluate(() => {
       const c = document.querySelector('.picture canvas')
       return [...c.getContext('2d').getImageData(240, 135, 1, 1).data].slice(0, 3)

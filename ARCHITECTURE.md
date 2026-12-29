@@ -59,4 +59,13 @@ The hosted build splits the decoder and export worker into separate local assets
 
 ## Network
 
-The editor makes no network requests except in two cases that the user starts. The quote picker downloads one public file (`src/engine/media/quotes.ts`). Automatic subtitles download a speech model and its runtime (`src/engine/speech/models.ts`). Neither sends media or project data.
+The editor makes no network requests except in three cases that the user starts. The quote picker downloads one public file (`src/engine/media/quotes.ts`). Automatic subtitles download a speech model and its runtime (`src/engine/speech/models.ts`). Background removal downloads the MODNet model and the same runtime (`src/engine/tools/background.ts`). None of them sends media or project data. The web build also has a service worker that stores the editor's own files, so an installed editor starts without a network.
+
+## Tools
+
+Long tasks run in `src/workers/media.worker.ts` and start with `runTool` in `src/engine/tools/client.ts`. The tasks are `words` (subtitles), `sound` (speech and loudness), `follow` (tracking) and `copy` (background, steady, light).
+
+* A copy is a new media file. `replaceSource` puts it in place of the source of one clip, so preview and export need no special rules. Copies without a background are VP9 with alpha.
+* A light copy is not part of the project. It is stored next to the original under `lightKey` and only `player.ts` reads it.
+* Shapes and pictures are title clips with `title.graphic`. Lowered music is a list of volume points on the clip (`levels`).
+* The background model must run with `preferredLayout: 'NCHW'` on the graphics card. The default layout of onnxruntime-web 1.31 gives wrong results for it.

@@ -1,5 +1,4 @@
 import { z } from 'zod'
-import { newLook } from '../config/effects'
 import { fontIds } from '../config/fonts'
 
 const id = z.uuid()
@@ -29,7 +28,21 @@ const pictureInfo = {
 }
 const videoAssetSchema = z.strictObject({ kind: z.literal('video'), ...fileHeader, ...pictureInfo })
 const audioAssetSchema = z.strictObject({ kind: z.literal('audio'), ...fileHeader, audio: audioInfo })
-const assetSchema = z.discriminatedUnion('kind', [videoAssetSchema, audioAssetSchema])
+// The duration of a picture is its first length on the timeline.
+const imageAssetSchema = z.strictObject({
+  kind: z.literal('image'),
+  ...fileHeader,
+  width: z.int().positive().max(16384),
+  height: z.int().positive().max(16384),
+})
+/** A color table from a .cube file. */
+const lutAssetSchema = z.strictObject({ kind: z.literal('lut'), ...fileHeader })
+const assetSchema = z.discriminatedUnion('kind', [
+  videoAssetSchema,
+  audioAssetSchema,
+  imageAssetSchema,
+  lutAssetSchema,
+])
 // Before schema 4 every asset was a video and had no kind.
 const oldAssetSchema = z.strictObject({ ...fileHeader, ...pictureInfo })
 // Offsets and crops are fractions of the canvas and source, so they survive a change of resolution.
@@ -56,7 +69,7 @@ const oldClip = {
   visual: visualSchema,
 }
 const amount = z.number().min(-1).max(1)
-const lookSchema = z.strictObject({
+const flatLookSchema = z.strictObject({
   brightness: amount,
   contrast: amount,
   saturation: amount,
@@ -125,12 +138,12 @@ const flatClip = {
   dissolve: z
     .strictObject({ fromId: id, us: z.int().positive().max(20_000_000), kind: z.enum(transitions) })
     .nullable(),
-  look: lookSchema,
+  look: flatLookSchema,
   motion: motionSchema,
   // How the picture mixes with the layers below.
   blend: z.enum(blends),
 }
-const clipSchema = z.strictObject({ ...flatClip, ...pace })
+const pacedClipSchema = z.strictObject({ ...flatClip, ...pace })
 const animationSchema = z.strictObject({
   type: z.enum(['none', 'fade', 'slide', 'zoom', 'words']),
   us: z.int().min(0).max(10_000_000),
@@ -148,7 +161,7 @@ const oldTitle = {
   enter: animationSchema,
   exit: animationSchema,
 }
-const titleSchema = z.strictObject({
+const flatTitleSchema = z.strictObject({
   ...oldTitle,
   outlineColor: color,
   // Part of the font size.
@@ -158,7 +171,7 @@ const titleSchema = z.strictObject({
   box: fraction,
 })
 const oldTitleClip = { id, startUs: time, durationUs: time.positive() }
-const titleClipSchema = z.strictObject({ ...oldTitleClip, title: titleSchema, motion: motionSchema })
+const flatTitleClipSchema = z.strictObject({ ...oldTitleClip, title: flatTitleSchema, motion: motionSchema })
 const trackHeader = { id, name: label, visible: z.boolean(), locked: z.boolean() }
 const oldVideoTrack = {
   ...trackHeader,
@@ -167,7 +180,7 @@ const oldVideoTrack = {
   solo: z.boolean(),
   gain: z.number().min(0).max(2),
 }
-const videoTrackSchema = z.strictObject({ ...oldVideoTrack, clips: z.array(clipSchema) })
+const pacedVideoTrackSchema = z.strictObject({ ...oldVideoTrack, clips: z.array(pacedClipSchema) })
 // Before schema 5 video clips had no dissolve.
 const oldVideoTrackSchema = z.strictObject({ ...oldVideoTrack, clips: z.array(z.strictObject(oldClip)) })
 // Before schema 7 clips had no color adjustments or movement, and titles no outline, shadow or box.
@@ -179,22 +192,24 @@ const flatVideoTrackSchema = z.strictObject({ ...oldVideoTrack, clips: z.array(z
 // Before schema 8 movement had no keyframes, and clips had one kind of transition and no blend mode.
 const steadyVideoTrackSchema = z.strictObject({
   ...oldVideoTrack,
-  clips: z.array(z.strictObject({ ...joinedClip, look: lookSchema, motion: steadySchema.nullable() })),
+  clips: z.array(z.strictObject({ ...joinedClip, look: flatLookSchema, motion: steadySchema.nullable() })),
 })
 const steadyTitleTrackSchema = z.strictObject({
   ...trackHeader,
   type: z.literal('title'),
-  clips: z.array(z.strictObject({ ...oldTitleClip, title: titleSchema, motion: steadySchema.nullable() })),
+  clips: z.array(
+    z.strictObject({ ...oldTitleClip, title: flatTitleSchema, motion: steadySchema.nullable() }),
+  ),
 })
 const oldTitleTrackSchema = z.strictObject({
   ...trackHeader,
   type: z.literal('title'),
   clips: z.array(z.strictObject({ ...oldTitleClip, title: z.strictObject(oldTitle) })),
 })
-const titleTrackSchema = z.strictObject({
+const namedTitleTrackSchema = z.strictObject({
   ...trackHeader,
   type: z.literal('title'),
-  clips: z.array(titleClipSchema),
+  clips: z.array(flatTitleClipSchema),
 })
 const fade = z.int().min(0).max(600_000_000)
 const oldAudioClip = {
@@ -206,7 +221,7 @@ const oldAudioClip = {
   fadeInUs: fade,
   fadeOutUs: fade,
 }
-const audioClipSchema = z.strictObject({ ...oldAudioClip, ...pace })
+const pacedAudioClipSchema = z.strictObject({ ...oldAudioClip, ...pace })
 const audioTrack = {
   id,
   name: label,
@@ -216,9 +231,60 @@ const audioTrack = {
   solo: z.boolean(),
   gain: z.number().min(0).max(2),
 }
-const audioTrackSchema = z.strictObject({ ...audioTrack, clips: z.array(audioClipSchema) })
+const pacedAudioTrackSchema = z.strictObject({ ...audioTrack, clips: z.array(pacedAudioClipSchema) })
 // Before schema 9 clips had no speed or volume.
 const oldAudioTrackSchema = z.strictObject({ ...audioTrack, clips: z.array(z.strictObject(oldAudioClip)) })
+/** Color tables are an imported file, by asset ID, or one that ships with the editor. */
+const lookSchema = z.strictObject({
+  ...flatLookSchema.shape,
+  lut: z.union([id, z.string().regex(/^style:[a-z-]{1,40}$/)]).nullable(),
+  lutAmount: fraction,
+})
+export const maskShapes = ['rectangle', 'ellipse', 'heart', 'star', 'diamond'] as const
+// The centre and size are fractions of the picture, so a mask follows its clip.
+const maskSchema = z.strictObject({
+  shape: z.enum(maskShapes),
+  x: z.number().min(-1).max(2),
+  y: z.number().min(-1).max(2),
+  width: z.number().min(0.01).max(3),
+  height: z.number().min(0.01).max(3),
+  feather: fraction,
+  invert: z.boolean(),
+})
+export const graphicShapes = [...maskShapes, 'triangle', 'line', 'arrow'] as const
+/** A shape or picture in place of the text. Both sizes are fractions of the canvas height. */
+const graphicSchema = z.strictObject({
+  kind: z.enum([...graphicShapes, 'image']),
+  width: z.number().min(0.005).max(10),
+  height: z.number().min(0.005).max(10),
+  assetId: id.nullable(),
+})
+const titleSchema = z.strictObject({ ...flatTitleSchema.shape, graphic: graphicSchema.nullable() })
+/** Volume at times from the start of the clip. It changes evenly between them. */
+const levelsSchema = z
+  .array(z.strictObject({ at: z.int().min(-maxTime).max(maxTime), gain: z.number().min(0).max(2) }))
+  .max(5000)
+  .refine((list) => list.every((p, i) => !i || p.at > list[i - 1]!.at), 'Volume points must be in order')
+const soundFields = {
+  levels: levelsSchema,
+  // Filters that make a voice easier to understand.
+  clear: z.boolean(),
+}
+const clipSchema = z.strictObject({
+  ...pacedClipSchema.shape,
+  ...soundFields,
+  look: lookSchema,
+  mask: maskSchema.nullable(),
+})
+const audioClipSchema = z.strictObject({ ...pacedAudioClipSchema.shape, ...soundFields })
+const titleClipSchema = z.strictObject({ ...oldTitleClip, title: titleSchema, motion: motionSchema })
+const videoTrackSchema = z.strictObject({ ...oldVideoTrack, clips: z.array(clipSchema) })
+const audioTrackSchema = z.strictObject({ ...audioTrack, clips: z.array(audioClipSchema) })
+const titleTrackSchema = z.strictObject({
+  ...trackHeader,
+  type: z.literal('title'),
+  clips: z.array(titleClipSchema),
+})
 const trackSchema = z.discriminatedUnion('type', [videoTrackSchema, titleTrackSchema, audioTrackSchema])
 /** Limit for each track type. */
 export const maxTracks = 8
@@ -237,7 +303,7 @@ const header = {
 const oldAssets = z.array(oldAssetSchema).max(2000)
 const schema = z
   .strictObject({
-    schemaVersion: z.literal(9),
+    schemaVersion: z.literal(10),
     ...header,
     assets: z.array(assetSchema).max(2000),
     sequence: z.strictObject({
@@ -277,6 +343,18 @@ const schema = z
             fail('Clip length does not match its speed')
         }
         if (c.startUs < end) fail('Clips on one track must be ordered and cannot overlap')
+        if (
+          'look' in c &&
+          c.look.lut &&
+          !c.look.lut.startsWith('style:') &&
+          assets.get(c.look.lut)?.kind !== 'lut'
+        )
+          fail('Missing color table')
+        if ('title' in c && c.title.graphic) {
+          const { kind, assetId } = c.title.graphic
+          if ((kind === 'image') !== !!assetId || (assetId && assets.get(assetId)?.kind !== 'image'))
+            fail('Missing picture')
+        }
         end = c.startUs + c.durationUs
       }
       if (end > maxTime) fail('Maximum sequence length is 24 hours')
@@ -302,6 +380,11 @@ export type Motion = z.infer<typeof motionSchema>
 export type Asset = z.infer<typeof assetSchema>
 export type VideoAsset = z.infer<typeof videoAssetSchema>
 export type AudioAsset = z.infer<typeof audioAssetSchema>
+export type ImageAsset = z.infer<typeof imageAssetSchema>
+export type Mask = z.infer<typeof maskSchema>
+export type Graphic = z.infer<typeof graphicSchema>
+export type GraphicShape = (typeof graphicShapes)[number]
+export type Level = z.infer<typeof levelsSchema>[number]
 
 export const newVisual = (): Visual => ({
   fit: 'fit',
@@ -326,6 +409,7 @@ export const newTitle = (): Title => ({
   enter: { type: 'fade', us: 500_000 },
   exit: { type: 'fade', us: 500_000 },
   ...plainText,
+  graphic: null,
 })
 export const newTitleTrack = (name: string): TitleTrack => ({
   id: uid(),
@@ -439,6 +523,7 @@ function upgrade4(value: unknown) {
 }
 // Schema 6 added the bundled title fonts. Older versions cannot read a title that uses one.
 const upgrade5 = (value: unknown) => ({ ...z.looseObject({}).parse(value), schemaVersion: 6 })
+const flatLook = () => ({ brightness: 0, contrast: 0, saturation: 0, warmth: 0, fade: 0, vignette: 0 })
 // Schema 7 added color, movement and title styles.
 function upgrade6(value: unknown) {
   const track = z.discriminatedUnion('type', [
@@ -452,7 +537,7 @@ function upgrade6(value: unknown) {
     .parse(value)
   const tracks = old.sequence.tracks.map((t) => {
     if (t.type === 'video')
-      return { ...t, clips: t.clips.map((c) => ({ ...c, look: newLook(), motion: null })) }
+      return { ...t, clips: t.clips.map((c) => ({ ...c, look: flatLook(), motion: null })) }
     if (t.type === 'title')
       return {
         ...t,
@@ -489,7 +574,11 @@ function upgrade7(value: unknown) {
 }
 // Schema 9 added speed and volume to clips with a media file.
 function upgrade8(value: unknown) {
-  const track = z.discriminatedUnion('type', [flatVideoTrackSchema, titleTrackSchema, oldAudioTrackSchema])
+  const track = z.discriminatedUnion('type', [
+    flatVideoTrackSchema,
+    namedTitleTrackSchema,
+    oldAudioTrackSchema,
+  ])
   const old = z
     .object({ sequence: z.object({ tracks: z.array(track) }).loose() })
     .loose()
@@ -506,7 +595,33 @@ function upgrade8(value: unknown) {
   })
   return { ...old, schemaVersion: 9, sequence: { ...old.sequence, tracks } }
 }
-export const schemaVersion = 9
+// Schema 10 added graphics, masks, color tables and volume points.
+function upgrade9(value: unknown) {
+  const track = z.discriminatedUnion('type', [
+    pacedVideoTrackSchema,
+    namedTitleTrackSchema,
+    pacedAudioTrackSchema,
+  ])
+  const old = z
+    .object({ sequence: z.object({ tracks: z.array(track) }).loose() })
+    .loose()
+    .parse(value)
+  const sound = { levels: [], clear: false }
+  const tracks = old.sequence.tracks.map((t) => {
+    if (t.type === 'title')
+      return { ...t, clips: t.clips.map((c) => ({ ...c, title: { ...c.title, graphic: null } })) }
+    if (t.type === 'audio') return { ...t, clips: t.clips.map((c) => ({ ...c, ...sound })) }
+    const clips = t.clips.map((c) => ({
+      ...c,
+      ...sound,
+      look: { ...c.look, lut: null, lutAmount: 1 },
+      mask: null,
+    }))
+    return { ...t, clips }
+  })
+  return { ...old, schemaVersion: 10, sequence: { ...old.sequence, tracks } }
+}
+export const schemaVersion = 10
 export const versionOf = (value: unknown) => z.object({ schemaVersion: z.int() }).parse(value).schemaVersion
 export function readProject(value: unknown): Project {
   const version = versionOf(value)
@@ -521,6 +636,7 @@ export function readProject(value: unknown): Project {
   if (version < 7) current = upgrade6(current)
   if (version < 8) current = upgrade7(current)
   if (version < 9) current = upgrade8(current)
+  if (version < 10) current = upgrade9(current)
   return schema.parse(current)
 }
 export const uid = () => crypto.randomUUID()

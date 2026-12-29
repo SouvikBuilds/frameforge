@@ -2,60 +2,24 @@ import {
   Quality,
   AudioSample,
   AudioSampleSource,
-  BufferTarget,
   CanvasSink,
   CanvasSource,
   Mp4OutputFormat,
   Output,
-  StreamTarget,
   WebMOutputFormat,
 } from 'mediabunny'
 import { openInput, type ReadBytes } from '../decoder/input'
 import { audioParts, type OpenAsset } from '../audio/parts'
 import { mix, sampleAt } from '../audio/render'
 import { RATE } from '../audio/rate'
-import { compose, shownAt, titleAt, type Drawable } from '../renderer/compose'
-import { US, compile, frameUs, sampleTime, sourceAt, type MediaSpan } from '../timeline'
+import { compose } from '../renderer/compose'
+import { loadResource } from '../renderer/resources'
+import { US, compile, frameUs } from '../timeline'
+import { destination } from './destination'
 import { audioBitrate, type Job } from './options'
+import { frameReader } from './frames'
 import { relayFor } from './relay'
 
-const memoryLimit = 192 * 1024 * 1024
-async function destination(temp: string, estimate: number) {
-  let handle: FileSystemFileHandle | undefined
-  let stream: FileSystemWritableFileStream | undefined
-  try {
-    // A short export fits in the bounded buffer. For larger files write progressively.
-    if (estimate > 8 * 1024 * 1024) {
-      const root = await navigator.storage.getDirectory()
-      handle = await root.getFileHandle(temp, { create: true })
-      stream = await handle.createWritable()
-    }
-  } catch {
-    if (estimate > memoryLimit)
-      throw Error(
-        'This export requires browser file storage. Free storage or reduce the duration and bitrate.',
-      )
-  }
-  if (handle && stream) {
-    const writer = stream
-    const target = new StreamTarget(
-      new WritableStream({
-        write: (chunk) => writer.write(chunk),
-        close: () => writer.close(),
-        abort: () => writer.abort(),
-      }),
-      { chunked: true, chunkSize: 2 ** 20 },
-    )
-    return { target, read: () => handle.getFile() }
-  }
-  // Kept as bytes, because Safari cannot reopen a worker's own Blob when the editor was opened as a file.
-  const target = new BufferTarget()
-  target.on('write', ({ end }) => {
-    if (end > memoryLimit)
-      throw Error('Memory export limit reached. Use a shorter sequence or enable local file storage.')
-  })
-  return { target, read: () => target.buffer! }
-}
 async function validate(file: Blob | ArrayBuffer, job: Job, total: number) {
   const input = openInput(file)
   try {
@@ -81,25 +45,6 @@ async function validate(file: Blob | ArrayBuffer, job: Job, total: number) {
     input.dispose()
   }
 }
-function* sourceTimes(span: Omit<MediaSpan, 'kind'>, frame: number, fps: number) {
-  for (let i = frame; frameUs(i, fps) < span.to; i++)
-    yield sampleTime(sourceAt(span.clip, frameUs(i, fps)), span.sourceOut, span.asset.firstUs)
-}
-// Frames of one clip on consecutive output frames. The pool of two canvases bounds decoded memory.
-async function* spanFrames(span: Omit<MediaSpan, 'kind'>, open: OpenAsset, frame: number, fps: number) {
-  const input = open(span.asset.id)
-  try {
-    const track = await input.getPrimaryVideoTrack()
-    if (!track) throw Error('Video unavailable in ' + span.asset.name)
-    const sink = new CanvasSink(track, { poolSize: 2 })
-    for await (const image of sink.canvasesAtTimestamps(sourceTimes(span, frame, fps))) {
-      if (!image) throw Error('Missing frame in ' + span.asset.name)
-      yield image.canvas
-    }
-  } finally {
-    input.dispose()
-  }
-}
 export async function encode(job: Job, progress: (fraction: number) => void) {
   const { project, files, format, sound, bitrate } = job
   const { width, height, fps } = project.canvas
@@ -107,6 +52,15 @@ export async function encode(job: Job, progress: (fraction: number) => void) {
   const relay = await relayFor(files, job.reader)
   const openAsset: OpenAsset = (id) => openInput(files[id]!, relay?.(id) satisfies ReadBytes | undefined)
   if (!timeline.total) throw Error('Add a clip before exporting.')
+  for (const { id, kind, name, size } of project.assets) {
+    const file = files[id]
+    if (!file || (kind !== 'image' && kind !== 'lut')) continue
+    // The page reads the bytes where the worker cannot.
+    const read = relay?.(id)
+    await loadResource(id, kind, read ? new Uint8Array(await read(0, size)).buffer : file).catch(() => {
+      throw Error('Could not read ' + name + '.')
+    })
+  }
   const surface = new OffscreenCanvas(width, height),
     ctx = surface.getContext('2d', { alpha: false })
   if (!ctx) throw Error('Offscreen rendering unavailable.')
@@ -132,7 +86,7 @@ export async function encode(job: Job, progress: (fraction: number) => void) {
   output.addVideoTrack(video, { frameRate: fps })
   if (audio) output.addAudioTrack(audio)
   const samples = audio ? mix(audioParts(timeline, openAsset), sampleAt(timeline.total)) : null
-  const open = new Map<string, { span: Omit<MediaSpan, 'kind'>; frames: ReturnType<typeof spanFrames> }>()
+  const reader = frameReader(timeline, openAsset, fps)
   let stage = 'Initializing encoders'
   let audioTime = 0,
     last = -1
@@ -156,40 +110,14 @@ export async function encode(job: Job, progress: (fraction: number) => void) {
       }
     }
   }
-  const picture = async (span: Omit<MediaSpan, 'kind'>, frame: number) => {
-    const { clip, asset } = span
-    stage = 'Decoding ' + asset.name
-    let source = open.get(clip.id)
-    if (!source) {
-      source = { span, frames: spanFrames(span, openAsset, frame, fps) }
-      open.set(clip.id, source)
-    }
-    const next = await source.frames.next()
-    if (next.done) throw Error('No frame at ' + (frame / fps).toFixed(3) + ' s.')
-    return shownAt(next.value, clip, frameUs(frame, fps))
-  }
   try {
     await output.start()
     for (let frame = 0; frameUs(frame, fps) < timeline.total; frame++) {
       const t = frameUs(frame, fps),
         end = Math.min(timeline.total, frameUs(frame + 1, fps))
-      for (const [id, { span, frames }] of open)
-        if (span.to <= t) {
-          open.delete(id)
-          await frames.return(undefined)
-        }
-      const layers: Drawable[] = []
-      for (const layer of timeline.layers(t)) {
-        if (layer.kind === 'title') {
-          layers.push(titleAt(layer.clip, t))
-          continue
-        }
-        if (layer.kind === 'dissolve') {
-          const outgoing = await picture(layer.outgoing, frame),
-            incoming = await picture(layer, frame)
-          layers.push({ outgoing, incoming, progress: layer.progress, kind: layer.transition })
-        } else layers.push(await picture(layer, frame))
-      }
+      stage = 'Decoding'
+      const layers = await reader.layers(frame)
+      stage = 'Drawing'
       compose(ctx, layers, project.canvas)
       stage = 'Encoding video'
       await video.add(t / US, (end - t) / US)
@@ -212,9 +140,10 @@ export async function encode(job: Job, progress: (fraction: number) => void) {
     return file
   } catch (error) {
     if (output.state === 'started') await output.cancel().catch(() => undefined)
+    if (stage === 'Decoding') stage += ' ' + reader.current
     throw Error(stage + ' failed. ' + (error instanceof Error ? error.message : String(error)))
   } finally {
-    for (const { frames } of open.values()) await frames.return(undefined).catch(() => undefined)
+    await reader.close()
     await samples?.return(undefined).catch(() => undefined)
   }
 }

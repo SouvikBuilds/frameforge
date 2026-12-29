@@ -13,6 +13,8 @@ import {
   ChevronDown,
   Check,
   HardDrive,
+  Download,
+  Search,
 } from 'lucide-react'
 import { useEditor, change, undo, save } from '../../stores/editor'
 import { download } from '../../engine/export/client'
@@ -21,7 +23,20 @@ import { Button } from '../ui/button'
 import { Mark } from '../ui/mark'
 import { Dialog } from '../ui/dialog'
 import { brand } from '../../config/brand'
-export type Modal = 'new' | 'open' | 'help' | 'quotes' | 'subtitles' | 'export' | null
+import { useInstall } from '../../hooks/useInstall'
+import { Shortcuts } from './Commands'
+export type Modal =
+  | 'new'
+  | 'open'
+  | 'help'
+  | 'quotes'
+  | 'subtitles'
+  | 'silence'
+  | 'duck'
+  | 'elements'
+  | 'commands'
+  | 'export'
+  | null
 type Props = {
   open: (value: Modal) => void
   left: boolean
@@ -35,6 +50,7 @@ export function Toolbar({ open, left, right, toggleLeft, toggleRight }: Props) {
     history: { project: p, past, future },
     timeline,
   } = useEditor()
+  const install = useInstall()
   return (
     <header className="toolbar">
       <div className="brand">
@@ -101,6 +117,14 @@ export function Toolbar({ open, left, right, toggleLeft, toggleRight }: Props) {
       <Button title="Show inspector" className="layout-btn" aria-pressed={right} onClick={toggleRight}>
         <PanelRight />
       </Button>
+      {install && (
+        <Button title="Install as an app" onClick={install}>
+          <Download />
+        </Button>
+      )}
+      <Button title="Find a command (⌘/Ctrl K)" onClick={() => open('commands')}>
+        <Search />
+      </Button>
       <Button title="Keyboard shortcuts and browser support" onClick={() => open('help')}>
         <Keyboard />
       </Button>
@@ -115,26 +139,7 @@ export function Help({ close }: { close: () => void }) {
   const [caps] = useState(detectCapabilities)
   return (
     <Dialog title="Keyboard shortcuts" close={close}>
-      <div className="shortcuts">
-        {[
-          ['Play / Pause', 'Space'],
-          ['Step one frame', '← / →'],
-          ['Split at playhead', 'S'],
-          ['Add title at playhead', 'T'],
-          ['Delete clip and close gap', 'Delete / Backspace'],
-          ['Delete clip and leave gap', 'Shift + Delete'],
-          ['Move clip without snapping', 'Alt + drag'],
-          ['Beginning / end', 'Home / End'],
-          ['Undo / Redo', '⌘ / Ctrl + Z / Shift Z'],
-          ['Save locally', '⌘ / Ctrl + S'],
-          ['Zoom timeline', '+ / −'],
-        ].map(([label, key]) => (
-          <div className="field" key={label}>
-            {label}
-            <kbd>{key}</kbd>
-          </div>
-        ))}
-      </div>
+      <Shortcuts />
       <details>
         <summary>
           Browser capabilities <ChevronDown />

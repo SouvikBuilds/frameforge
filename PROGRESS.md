@@ -232,8 +232,33 @@ New folder. No existing project was changed. The plan and module boundaries are 
 * Slow motion repeats frames. It does not create new ones in between.
 * No reverse playback, freeze frames or gradual speed changes.
 
+## Editing tools complete in Chrome
+
+### Implemented
+
+* Schema 10, with a migration from 9 and the fixture `project-v9.json`. The backup record is `before-schema-10:<id>`. It adds image and LUT files, masks, graphics, volume points, clearer voice and color styles.
+* Sound: cutting silent parts, lowering music under speech, clearer voice, setting a good volume.
+* Picture: 8 shapes, 36 emoji, imported pictures, 5 mask shapes, 7 color styles, `.cube` import, color scopes.
+* Video tools: background removal (MODNet, Apache-2.0), steadying, light copies for the preview, titles that follow an object.
+* Command search, custom shortcuts, and a web build that can be installed and works offline.
+
+### Verified
+
+* 121 unit tests, both builds, the seventeen Chrome suites of `test:e2e`, and `background` on its own. New suites are `elements`, `sound-tools`, `video-tools`, `offline` and `background` (`npm run test:background`, downloads the model once).
+* Silence cutting was also checked once with a synthetic spoken voice. It left 0.17 s before and 0.2 to 0.3 s after the words.
+* On this Mac (Apple M2), the background model needs about 0.2 s for each frame.
+
+### Known limitations
+
+* Background removal works for people only. It was checked on one portrait, not on full bodies, groups or fast movement.
+* Steadying and following were checked on generated clips, not on camera footage. Following handles position only, not size or rotation.
+* Clearer voice is an equalizer. It does not remove noise or echo. It was measured with tones and not judged by ear.
+* Lowered music does not move when the voice is moved. Run the tool again.
+* Installing needs a website. The single file `FrameForge.html` cannot be installed.
+* Not built: reverse, freeze frames, gradual speed, keyframes for color and volume, noise removal. Firefox is untested.
+
 ### Next milestone
 
-Removal of silent parts.
+Reverse, freeze frames and gradual speed.
 
 Later phases continue in the order given in CLAUDE_HANDOFF.md. Phase 8 cloud work requires an explicit request.

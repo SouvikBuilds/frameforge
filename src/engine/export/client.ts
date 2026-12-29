@@ -23,6 +23,13 @@ export function runExport(
   // A hidden and silent track contributes nothing, so its media may be missing.
   const lanes = compile(project).sources.filter((lane) => lane.visible || lane.audible)
   const used = new Set(lanes.flatMap((lane) => lane.spans.map((s) => s.asset.id)))
+  for (const track of project.sequence.tracks) {
+    if (track.type === 'audio' || !track.visible) continue
+    for (const clip of track.clips) {
+      const extra = 'title' in clip ? clip.title.graphic?.assetId : clip.look.lut
+      if (extra) used.add(extra)
+    }
+  }
   for (const asset of project.assets) {
     if (!used.has(asset.id)) continue
     const entry = media(asset)

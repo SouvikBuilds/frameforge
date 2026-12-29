@@ -11,20 +11,24 @@ import {
   Pause,
   Play,
   Scan,
+  ChartNoAxesColumn,
 } from 'lucide-react'
 import { player } from '../../engine/playback/player'
-import { muteAll, notify, useEditor } from '../../stores/editor'
+import { muteAll, notify, stopPicking, useEditor } from '../../stores/editor'
 import { useClock } from '../../hooks/useClock'
 import { timecode } from '../../engine/timeline'
 import { Button } from '../ui/button'
 import { Mark } from '../ui/mark'
+import { Scopes } from './Scopes'
 export function Preview() {
   const p = useEditor((s) => s.history.project),
     total = useEditor((s) => s.timeline.total)
   const canvas = useRef<HTMLCanvasElement>(null),
     panel = useRef<HTMLElement>(null)
   const [safe, setSafe] = useState(false),
-    [full, setFull] = useState(false)
+    [full, setFull] = useState(false),
+    [scopes, setScopes] = useState(false)
+  const pick = useEditor((s) => s.pick)
   useLayoutEffect(() => {
     const clear = player.attach(canvas.current!)
     const onChange = () => setFull(!!document.fullscreenElement)
@@ -52,6 +56,9 @@ export function Preview() {
           <span className="details">
             {width} × {height} &nbsp;·&nbsp; {fps} fps
           </span>
+          <Button aria-pressed={scopes} title="Color scopes" onClick={() => setScopes(!scopes)}>
+            <ChartNoAxesColumn />
+          </Button>
           <Button aria-pressed={safe} title="Safe areas" onClick={() => setSafe(!safe)}>
             <Scan />
           </Button>
@@ -69,6 +76,22 @@ export function Preview() {
               <span>No clips on timeline</span>
             </div>
           )}
+          {pick && (
+            <button
+              className="pick"
+              aria-label="Click the object to follow"
+              onKeyDown={(e) => {
+                if (e.key === 'Escape') stopPicking()
+              }}
+              onClick={(e) => {
+                const box = e.currentTarget.getBoundingClientRect()
+                pick((e.clientX - box.left) / box.width, (e.clientY - box.top) / box.height)
+              }}
+            >
+              <span>Click the object to follow</span>
+            </button>
+          )}
+          {scopes && <Scopes picture={canvas} />}
           {safe && (
             <div className="safe">
               <i />

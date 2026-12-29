@@ -3,7 +3,7 @@ import { strict as assert } from 'node:assert'
 import { execFileSync } from 'node:child_process'
 import { mkdirSync } from 'node:fs'
 import { dir } from './fixture.mjs'
-import { editorUrl, exportFile, frames, launch } from './helpers.mjs'
+import { drawn, editorUrl, exportFile, frames, launch } from './helpers.mjs'
 mkdirSync(dir, { recursive: true })
 const [W, H] = [480, 270]
 const make = (name, color, extra = '') => {
@@ -46,7 +46,7 @@ try {
     await page.evaluate(() => document.activeElement?.blur())
     await page.keyboard.press('Home')
     for (let i = 0; i < frame; i++) await page.keyboard.press('ArrowRight')
-    await page.waitForTimeout(150)
+    await drawn(page)
     return Buffer.from(
       await page.evaluate(() => {
         const c = document.querySelector('.picture canvas')

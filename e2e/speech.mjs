@@ -2,12 +2,9 @@
 // The spoken sentences come from macOS voices, so this suite runs on a Mac only.
 import { strict as assert } from 'node:assert'
 import { execFileSync } from 'node:child_process'
-import { createReadStream, existsSync, mkdirSync, statSync, writeFileSync } from 'node:fs'
-import http from 'node:http'
 import { dir } from './fixture.mjs'
+import { serveModels } from './models.mjs'
 import { editorUrl, exportFile, frames, launch } from './helpers.mjs'
-const store = dir + '/models'
-mkdirSync(store, { recursive: true })
 const bengali = [
   'Piya',
   'bengali',
@@ -58,41 +55,12 @@ const plain = (text) =>
     .trim()
     .split(/\s+/)
     .join(' ')
-const server = http.createServer((request, response) => {
-  const file = store + request.url
-  response.setHeader('access-control-allow-origin', '*')
-  response.setHeader('content-length', statSync(file).size)
-  createReadStream(file).pipe(response)
-})
-await new Promise((done) => server.listen(0, '127.0.0.1', done))
 const app = await launch()
+let models
 const { browser, page, byName, idle } = app
-let network = 0
 page.on('console', (m) => m.type() === 'error' && console.log('console', m.text().slice(0, 300)))
 try {
-  await page.route(/^https:/, async (route) => {
-    network++
-    const file =
-      store +
-      '/' +
-      route
-        .request()
-        .url()
-        .replace(/^https:../, '')
-        .replace(/[^\w.-]/g, '_')
-    const headers = { 'access-control-allow-origin': '*' }
-    if (!existsSync(file)) {
-      const response = await fetch(route.request().url())
-      if (!response.ok) {
-        await route.fulfill({ status: response.status, headers, body: '' })
-        return
-      }
-      writeFileSync(file, Buffer.from(await response.arrayBuffer()))
-    }
-    // Model files are too large to hand over through the test tool.
-    const location = 'http://127.0.0.1:' + server.address().port + '/' + file.split('/').at(-1)
-    await route.fulfill({ status: 302, headers: { ...headers, location } })
-  })
+  models = await serveModels(page)
   const chosen = process.argv[2] ? [process.argv[2]] : ['en', 'bn']
   for (const id of chosen) {
     const { out, lines } = record(id)
@@ -103,7 +71,7 @@ try {
     await idle()
     await page.getByLabel('Import media files').setInputFiles(out)
     await byName('Add to timeline · speech-' + id + '.mp4').click()
-    assert.equal(network, 0, 'Nothing may be downloaded before subtitles start')
+    assert.equal(models.seen.count, 0, 'Nothing may be downloaded before subtitles start')
     const make = async () => {
       await byName('Automatic subtitles').click()
       await page.getByLabel('Spoken language').selectOption(id)
@@ -119,7 +87,7 @@ try {
       return (Date.now() - began) / 1000
     }
     const first = await make()
-    const requests = network
+    const requests = models.seen.count
     const found = await page.evaluate(
       () =>
         new Promise((done) => {
@@ -168,16 +136,16 @@ try {
       await page.reload()
       await idle()
       const again = await make()
-      assert.equal(network, requests, 'The stored model was downloaded again')
+      assert.equal(models.seen.count, requests, 'The stored model was downloaded again')
       await byName('Automatic subtitles').click()
-      await byName('Delete downloaded speech models').click()
-      await byName('Delete downloaded speech models').waitFor({ state: 'detached' })
+      await byName('Delete downloaded models').click()
+      await byName('Delete downloaded models').waitFor({ state: 'detached' })
       await byName('Close').click()
       console.log(JSON.stringify({ again }))
     }
-    network = 0
+    models.seen.count = 0
   }
 } finally {
   await browser.close()
-  server.close()
+  models?.close()
 }

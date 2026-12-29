@@ -22,13 +22,14 @@ export function spanAudio(span: SourceSpan, track: InputAudioTrack | null) {
   const start = sampleAt(span.from),
     end = sampleAt(span.to)
   const { speed } = span.clip
-  if (speed === 1) return sourceAudio(span, track, start, end)
-  const length = end - start
-  return stretch(sourceAudio(span, track, 0, Math.ceil(length * speed)), speed, length)
+  const source = (span.asset.firstUs + span.sourceIn) / US,
+    length = end - start
+  if (speed === 1) return readSound(source, length, track)
+  return stretch(readSound(source, Math.ceil(length * speed), track), speed, length)
 }
-/** Yields the source from the start of the span at normal speed, as the samples from start to end. */
-async function* sourceAudio(span: SourceSpan, track: InputAudioTrack | null, start: number, end: number) {
-  const source = (span.asset.firstUs + span.sourceIn) / US
+/** Yields an exact number of 48 kHz samples from a time in the file. */
+export async function* readSound(source: number, end: number, track: InputAudioTrack | null) {
+  const start = 0
   let cursor = start
   function packet(samples: Float32Array) {
     cursor += samples.length / 2

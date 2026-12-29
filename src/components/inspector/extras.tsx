@@ -1,0 +1,253 @@
+import { useRef } from 'react'
+import { Circle, Crosshair, Wand2 } from 'lucide-react'
+import { change, copyClip, evenOut, followObject, removeLight, useEditor } from '../../stores/editor'
+import { media } from '../../engine/media/library'
+import { styles } from '../../engine/renderer/resources'
+import { setClear, setLevels, setLook, setMask } from '../../engine/timeline'
+import {
+  maskShapes,
+  type AudioClip,
+  type Clip,
+  type Graphic,
+  type Look,
+  type Mask,
+  type Project,
+  type Title,
+  type VideoAsset,
+} from '../../types/project'
+import { Button } from '../ui/button'
+import { NumberField, SliderField } from './fields'
+
+const shapeNames: Record<Mask['shape'], string> = {
+  rectangle: 'Rectangle',
+  ellipse: 'Circle or oval',
+  heart: 'Heart',
+  star: 'Star',
+  diamond: 'Diamond',
+}
+const newMask = (shape: Mask['shape']): Mask => ({
+  shape,
+  x: 0.5,
+  y: 0.5,
+  width: 0.6,
+  height: 0.8,
+  feather: 0,
+  invert: false,
+})
+export function MaskPanel({ clip, locked }: { clip: Clip; locked: boolean }) {
+  const visit = useRef(0)
+  const { id, mask } = clip
+  const put = (patch: Partial<Mask>, merge?: string) =>
+    change((p) => setMask(p, id, { ...mask!, ...patch }), merge && merge + id + visit.current)
+  const begin = () => {
+    visit.current = Date.now()
+  }
+  return (
+    <div className="group">
+      <h3>
+        <Circle />
+        Mask
+      </h3>
+      <div className="field">
+        <label htmlFor="mask">Mask shape</label>
+        <select
+          id="mask"
+          disabled={locked}
+          value={mask?.shape ?? ''}
+          onChange={(e) => {
+            const shape = e.target.value as Mask['shape'] | ''
+            change((p) => setMask(p, id, shape ? { ...(mask ?? newMask(shape)), shape } : null))
+          }}
+        >
+          <option value="">None</option>
+          {maskShapes.map((shape) => (
+            <option key={shape} value={shape}>
+              {shapeNames[shape]}
+            </option>
+          ))}
+        </select>
+      </div>
+      {mask && (
+        <>
+          {(
+            [
+              ['x', 'Mask X', 0, 100],
+              ['y', 'Mask Y', 0, 100],
+              ['width', 'Mask width', 1, 200],
+              ['height', 'Mask height', 1, 200],
+              ['feather', 'Soft edge', 0, 100],
+            ] as const
+          ).map(([key, label, min, max]) => (
+            <SliderField
+              key={key}
+              label={label}
+              min={min}
+              max={max}
+              disabled={locked}
+              value={mask[key] * 100}
+              begin={begin}
+              change={(n) => put({ [key]: n / 100 }, key)}
+            />
+          ))}
+          <label className="field check-field">
+            Hide the inside instead
+            <input
+              type="checkbox"
+              disabled={locked}
+              checked={mask.invert}
+              onChange={(e) => put({ invert: e.target.checked })}
+            />
+          </label>
+        </>
+      )}
+    </div>
+  )
+}
+export function StyleField({ id, look, locked }: { id: string; look: Look; locked: boolean }) {
+  const visit = useRef(0)
+  const tables = useEditor((s) => s.history.project.assets).filter((a) => a.kind === 'lut')
+  return (
+    <>
+      <div className="field">
+        <label htmlFor="style">Color style</label>
+        <select
+          id="style"
+          disabled={locked}
+          value={look.lut ?? ''}
+          onChange={(e) => change((p) => setLook(p, id, { lut: e.target.value || null }))}
+        >
+          <option value="">None</option>
+          <optgroup label="Included">
+            {Object.entries(styles).map(([key, { name }]) => (
+              <option key={key} value={key}>
+                {name}
+              </option>
+            ))}
+          </optgroup>
+          {tables.length > 0 && (
+            <optgroup label="Imported LUTs">
+              {tables.map((a) => (
+                <option key={a.id} value={a.id} disabled={!media(a)}>
+                  {a.name.replace(/\.cube$/i, '')}
+                </option>
+              ))}
+            </optgroup>
+          )}
+        </select>
+      </div>
+      {look.lut && (
+        <SliderField
+          label="Style strength"
+          min={0}
+          max={100}
+          disabled={locked}
+          value={look.lutAmount * 100}
+          begin={() => {
+            visit.current = Date.now()
+          }}
+          change={(n) => change((p) => setLook(p, id, { lutAmount: n / 100 }), 'lut' + id + visit.current)}
+        />
+      )}
+    </>
+  )
+}
+export function SoundTools({ clip, locked }: { clip: Clip | AudioClip; locked: boolean }) {
+  return (
+    <>
+      <label className="field check-field">
+        Clearer voice
+        <input
+          type="checkbox"
+          disabled={locked}
+          checked={clip.clear}
+          onChange={(e) => change((p) => setClear(p, clip.id, e.target.checked))}
+        />
+      </label>
+      <Button size="md" variant="outline" disabled={locked} onClick={evenOut}>
+        Set a good volume
+      </Button>
+      {clip.levels.length > 0 && (
+        <Button
+          size="md"
+          variant="outline"
+          disabled={locked}
+          onClick={() => change((p) => setLevels(p, clip.id, []))}
+        >
+          Remove volume changes
+        </Button>
+      )}
+    </>
+  )
+}
+export function VideoTools({ asset, locked }: { asset: VideoAsset; locked: boolean }) {
+  // Media entries are not part of the project, so a new history object signals a change.
+  useEditor((s) => s.history)
+  useEditor((s) => s.tool)
+  const entry = media(asset)
+  return (
+    <div className="group tool-buttons">
+      <h3>
+        <Wand2 />
+        Video tools
+      </h3>
+      <Button size="md" variant="outline" disabled={locked || !entry} onClick={() => copyClip('background')}>
+        Remove background
+      </Button>
+      <Button size="md" variant="outline" disabled={locked || !entry} onClick={() => copyClip('steady')}>
+        Steady the shot
+      </Button>
+      {entry?.light ? (
+        <Button size="md" variant="outline" onClick={() => void removeLight(asset)}>
+          Delete light copy
+        </Button>
+      ) : (
+        <Button size="md" variant="outline" disabled={!entry} onClick={() => copyClip('light')}>
+          Make a light copy
+        </Button>
+      )}
+      {entry?.light && <p className="hint">The preview uses a light copy. Export uses the original.</p>}
+    </div>
+  )
+}
+export function FollowPanel({ locked }: { locked: boolean }) {
+  const videos = useEditor((s) => s.timeline.videos).some((lane) => lane.visible && lane.spans.length)
+  return (
+    <div className="group">
+      <Button size="md" variant="outline" disabled={locked || !videos} onClick={followObject}>
+        <Crosshair />
+        Follow an object
+      </Button>
+    </div>
+  )
+}
+type GraphicProps = {
+  graphic: Graphic
+  canvas: Project['canvas']
+  locked: boolean
+  set: (patch: Partial<Title>) => void
+}
+export function GraphicPanel({ graphic, canvas, locked, set }: GraphicProps) {
+  const { height } = canvas
+  return (
+    <>
+      {(['width', 'height'] as const).map((side) => (
+        <NumberField
+          key={side}
+          label={side === 'width' ? 'Shape width' : 'Shape height'}
+          unit="px"
+          min={0.005 * height}
+          max={10 * height}
+          disabled={locked}
+          value={graphic[side] * height}
+          commit={(n) => {
+            const other = side === 'width' ? 'height' : 'width'
+            // Pictures keep their proportions.
+            const scale = graphic.kind === 'image' ? n / height / graphic[side] : 1
+            const fit = Math.min(10, Math.max(0.005, graphic[other] * scale))
+            set({ graphic: { ...graphic, [side]: n / height, [other]: fit } })
+          }}
+        />
+      ))}
+    </>
+  )
+}

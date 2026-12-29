@@ -1,6 +1,8 @@
 import { fonts } from '../../config/fonts'
-import type { Title } from '../../types/project'
+import type { Graphic, Title } from '../../types/project'
 import type { State } from '../timeline'
+import { pictures } from './resources'
+import { trace } from './shapes'
 type Surface = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D
 export type TitleState = { title: Title; localUs: number; durationUs: number; pose: State }
 
@@ -93,13 +95,38 @@ function drawWords(
   })
   ctx.globalAlpha = globalAlpha
 }
+/** Draws a shape or picture around the origin. */
+function drawGraphic(ctx: Surface, { kind, width, height, assetId }: Graphic, title: Title, size: number) {
+  const h = ctx.canvas.height,
+    w = width * h,
+    tall = height * h
+  if (kind === 'image') {
+    const picture = assetId && pictures.get(assetId)
+    if (!picture) return
+    // The whole picture fits in the box.
+    const fit = Math.min(w / picture.width, tall / picture.height)
+    const [pw, ph] = [picture.width * fit, picture.height * fit]
+    ctx.drawImage(picture, -pw / 2, -ph / 2, pw, ph)
+    return
+  }
+  ctx.beginPath()
+  trace(ctx, kind, 0, 0, w, tall)
+  ctx.fillStyle = title.color
+  ctx.fill()
+  if (!title.outline) return
+  ctx.shadowColor = 'transparent'
+  ctx.lineWidth = 2 * title.outline * size
+  ctx.strokeStyle = title.outlineColor
+  ctx.lineJoin = 'round'
+  ctx.stroke()
+}
 let layer: OffscreenCanvasRenderingContext2D | null = null
 /** Sizes and offsets are fractions of the canvas, so a title keeps its place at any resolution. */
 export function drawTitle(target: Surface, { title, localUs, durationUs, pose }: TitleState) {
   const { width: w, height: h } = target.canvas
   const { opacity: shown, shift, scale: animated, words } = animate(title, localUs, durationUs)
   const opacity = shown * pose.opacity
-  if (opacity <= 0 || words <= 0 || !title.text.trim()) return
+  if (opacity <= 0 || (title.graphic ? false : words <= 0 || !title.text.trim())) return
   // Overlapping parts are drawn solid on their own surface first, so they fade as one.
   const layered = title.outline > 0 || title.shadow > 0 || title.box > 0
   if (layered && (layer?.canvas.width !== w || layer.canvas.height !== h))
@@ -122,7 +149,22 @@ export function drawTitle(target: Surface, { title, localUs, durationUs, pose }:
   const side = { left: -0.5, center: 0, right: 0.5 }[title.align]
   const x = side * boxWidth * w
   const y = (i: number) => (i - (lines.length - 1) / 2) * lineHeight * size
-  if (title.box > 0) {
+  if (title.graphic) {
+    if (title.shadow > 0) {
+      ctx.shadowColor = 'rgb(0 0 0 / ' + title.shadow + ')'
+      ctx.shadowBlur = 0.25 * size * scale
+      ctx.shadowOffsetY = 0.05 * size * scale
+    }
+    // A shape that enters word by word grows from its left side.
+    if (words < 1) {
+      const wide = title.graphic.width * h
+      ctx.beginPath()
+      ctx.rect(-wide, -10 * h, (0.5 + words) * wide, 20 * h)
+      ctx.clip()
+    }
+    drawGraphic(ctx, title.graphic, title, size)
+  }
+  if (!title.graphic && title.box > 0) {
     const width = Math.max(...lines.map((line) => ctx.measureText(line).width)),
       height = lines.length * lineHeight * size,
       pad = 0.35 * size
@@ -139,21 +181,23 @@ export function drawTitle(target: Surface, { title, localUs, durationUs, pose }:
     ctx.fill()
     ctx.globalAlpha = 1
   }
-  if (title.shadow > 0) {
+  if (!title.graphic && title.shadow > 0) {
     // Canvas shadows ignore the current scale.
     ctx.shadowColor = 'rgb(0 0 0 / ' + title.shadow + ')'
     ctx.shadowBlur = 0.25 * size * scale
     ctx.shadowOffsetY = 0.05 * size * scale
   }
-  if (title.outline > 0) {
+  if (!title.graphic && title.outline > 0) {
     ctx.strokeStyle = title.outlineColor
     ctx.lineJoin = 'round'
     ctx.lineWidth = 2 * title.outline * size
     drawWords(ctx, lines, x, y, words, true)
     ctx.shadowColor = 'transparent'
   }
-  ctx.fillStyle = title.color
-  drawWords(ctx, lines, x, y, words, false)
+  if (!title.graphic) {
+    ctx.fillStyle = title.color
+    drawWords(ctx, lines, x, y, words, false)
+  }
   ctx.restore()
   if (!layered) return
   target.save()

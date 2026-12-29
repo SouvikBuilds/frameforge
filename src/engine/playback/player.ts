@@ -1,3 +1,4 @@
+import { voiceFilters } from '../audio/voice'
 import { compose, shownAt, titleAt, type Drawable } from '../renderer/compose'
 import {
   clamp,
@@ -25,22 +26,37 @@ type Slot = {
   storageId: string
   span: SourceSpan | null
   cued: string
-  output?: { source: MediaElementAudioSourceNode; gain: GainNode }
+  output?: {
+    source: MediaElementAudioSourceNode
+    filters: BiquadFilterNode[]
+    gain: GainNode
+    clear: boolean
+  }
 }
 const cueAhead = 1.5 * US
-const position = (at: SourceLayer) => sampleTime(at.sourceUs, at.sourceOut, Math.max(0, at.asset.firstUs))
+/** The light copy plays in place of the file when there is one. It starts at zero. */
+const playable = (asset: SourceSpan['asset']) => media(asset)?.light ?? media(asset)?.file
+const keyOf = (asset: SourceSpan['asset']) => asset.storageId + (media(asset)?.light ? '+light' : '')
+const firstOf = (asset: SourceSpan['asset']) => (media(asset)?.light ? 0 : Math.max(0, asset.firstUs))
+const position = (at: SourceLayer) => sampleTime(at.sourceUs, at.sourceOut, firstOf(at.asset))
 const timeOf = (span: SourceSpan, v: HTMLVideoElement) =>
   span.start +
-  Math.round(
-    (Math.round(v.currentTime * US) - Math.max(0, span.asset.firstUs) - span.clip.inUs) / span.clip.speed,
-  )
+  Math.round((Math.round(v.currentTime * US) - firstOf(span.asset) - span.clip.inUs) / span.clip.speed)
 
+/** The same filter without any effect. */
+const neutral = (f: (typeof voiceFilters)[number]) => ({
+  type: f.type,
+  Q: f.Q,
+  frequency: f.type === 'highpass' ? 0 : f.frequency,
+  gain: 0,
+})
 /** The next clip goes on exactly where this one stops in the same file. */
 const continues = (span: SourceSpan, next: SourceSpan) =>
   span.asset.id === next.asset.id &&
   span.end === next.start &&
   span.clip.outUs === next.clip.inUs &&
   span.clip.speed === next.clip.speed &&
+  span.clip.clear === next.clip.clear &&
   !next.lead
 
 export class Player {
@@ -109,8 +125,11 @@ export class Player {
         if (this.audio && !slot.output) {
           const source = this.audio.createMediaElementSource(slot.video),
             gain = this.audio.createGain()
-          source.connect(gain).connect(this.audio.destination)
-          slot.output = { source, gain }
+          const filters = voiceFilters.map((f) => new BiquadFilterNode(this.audio!, neutral(f)))
+          let last: AudioNode = source
+          for (const filter of filters) last = last.connect(filter)
+          last.connect(gain).connect(this.audio.destination)
+          slot.output = { source, filters, gain, clear: false }
         }
         slot.video.muted = !lane.audible
       }
@@ -120,13 +139,22 @@ export class Player {
   private level(t: number) {
     if (!this.audio) return
     for (const { track } of this.timeline.sources)
-      for (const { span, output } of this.slotsOf(track.id))
+      for (const { span, output } of this.slotsOf(track.id)) {
+        if (output && span && output.clear !== span.clip.clear) {
+          output.clear = span.clip.clear
+          voiceFilters.forEach((f, i) => {
+            const { frequency, gain } = output.clear ? f : neutral(f)
+            output.filters[i]!.frequency.value = frequency
+            output.filters[i]!.gain.value = gain
+          })
+        }
         // An idle element rests at zero, so a clip that fades in does not start with a click.
         output?.gain.gain.setTargetAtTime(
           span ? track.gain * levelAt(span, t) : 0,
           this.audio.currentTime,
           0.008,
         )
+      }
   }
   attach(canvas: HTMLCanvasElement) {
     this.ctx = canvas.getContext('2d', { alpha: false })
@@ -187,10 +215,10 @@ export class Player {
   }
   private prepare(slot: Slot, at: SourceLayer, file: File, done: () => void, fail: () => void) {
     const v = slot.video
-    const changed = slot.storageId !== at.asset.storageId
+    const changed = slot.storageId !== keyOf(at.asset)
     if (changed) {
       this.unload(slot)
-      slot.storageId = at.asset.storageId
+      slot.storageId = keyOf(at.asset)
       slot.url = URL.createObjectURL(file)
       v.src = slot.url
     }
@@ -237,6 +265,9 @@ export class Player {
       this.onError('Preview failed. ' + (error instanceof Error ? error.message : String(error)))
     }
   }
+  private busy(value: boolean) {
+    this.ctx?.canvas.setAttribute('aria-busy', String(value))
+  }
   seek = (requested: number, play = false) => {
     const { total } = this.timeline
     const t = clamp(Math.round(requested), 0, total)
@@ -260,8 +291,11 @@ export class Player {
     }
     // Wait for every layer, so a composite never mixes frames from two positions.
     let pending = available.length
+    // Until then the canvas still shows the picture from before.
+    this.busy(pending > 0)
     const start = () => {
       this.draw(t)
+      this.busy(false)
       if (!this.clock.playing) return
       this.level(t)
       const active = [...this.slots.values()].filter((s) => s.span)
@@ -276,13 +310,13 @@ export class Player {
       }, fail)
     }
     for (const at of available) {
-      const slot = this.idle(at.trackId, at.asset.storageId)!
+      const slot = this.idle(at.trackId, keyOf(at.asset))!
       // Set first. An element already at the position completes at once and draws.
       slot.span = at
       this.prepare(
         slot,
         at,
-        media(at.asset)!.file,
+        playable(at.asset)!,
         () => {
           if (generation === this.generation && --pending === 0) start()
         },
@@ -330,8 +364,8 @@ export class Player {
       if (!lane.visible && !(lane.audible && next.asset.audio)) continue
       const slots = this.slotsOf(lane.track.id)
       if (slots.some((s) => s.cued === next.clip.id || (s.span && continues(s.span, next)))) continue
-      const file = media(next.asset)?.file
-      const slot = file && this.idle(lane.track.id, next.asset.storageId)
+      const file = playable(next.asset)
+      const slot = file && this.idle(lane.track.id, keyOf(next.asset))
       if (!slot) continue
       this.prepare(
         slot,

@@ -5,7 +5,9 @@ import type {
   BlendMode,
   Clip,
   Key,
+  Level,
   Look,
+  Mask,
   Motion,
   Pose,
   Project,
@@ -52,6 +54,21 @@ export function timecode(t: number, fps: number) {
   return [Math.floor(f / (fps * 3600)), Math.floor(f / (fps * 60)) % 60, Math.floor(f / fps) % 60, f % fps]
     .map((n) => String(n).padStart(2, '0'))
     .join(':')
+}
+/** Volume of a clip from its points at a timeline time. The first and last points hold outside. */
+export function pointGain({ levels, startUs }: Clip | AudioClip, t: number) {
+  if (!levels.length) return 1
+  const local = t - startUs
+  let lo = 0,
+    hi = levels.length
+  while (lo < hi) {
+    const m = (lo + hi) >>> 1
+    if (levels[m]!.at <= local) lo = m + 1
+    else hi = m
+  }
+  const a = levels[lo - 1] ?? levels[lo]!,
+    b = levels[lo] ?? a
+  return b.at > a.at ? a.gain + ((b.gain - a.gain) * (local - a.at)) / (b.at - a.at) : a.gain
 }
 export const clipEnd = (c: AnyClip) => c.startUs + duration(c)
 export type State = Pose & { rotation: number; opacity: number }
@@ -337,10 +354,18 @@ function editableTitle(p: Project, id: string) {
   const at = editable(p, id)
   if (at && 'title' in at.clip) return { ...at, clip: at.clip }
 }
-/** Keeps keyframes on the same picture when the start of their clip moves by delta. */
-function shiftKeys(clip: AnyClip, delta: number) {
+function shiftLevels(clip: AnyClip, delta: number) {
+  if (delta && 'levels' in clip)
+    clip.levels = clip.levels.map((p) => ({ ...p, at: Math.round(p.at - delta) }))
+}
+function shiftMotion(clip: AnyClip, delta: number) {
   if (delta && 'motion' in clip && clip.motion && 'keys' in clip.motion)
     clip.motion = { keys: clip.motion.keys.map((k) => ({ ...k, at: Math.round(k.at - delta) })) }
+}
+/** Keeps keyframes and volume points on the same picture when the start of their clip moves by delta. */
+function shiftKeys(clip: AnyClip, delta: number) {
+  shiftLevels(clip, delta)
+  shiftMotion(clip, delta)
 }
 // Titles and audio are timed to the picture, so an edit to one never shifts the others.
 function ripple(track: Track, from: number, delta: number) {
@@ -367,7 +392,7 @@ const copyOf = (clip: AnyClip): AnyClip =>
           id: uid(),
           title: { ...clip.title, enter: { ...clip.title.enter }, exit: { ...clip.title.exit } },
         }
-const normalPace = (durationUs: number) => ({ durationUs, speed: 1, gain: 1 })
+const normalPace = (durationUs: number) => ({ durationUs, speed: 1, gain: 1, levels: [], clear: false })
 /** Add an asset at the end of a track, or in the free gap nearest to a requested time. */
 export function append(p: Project, assetId: string, trackId?: string, at?: number) {
   const { tracks } = p.sequence
@@ -398,6 +423,7 @@ export function append(p: Project, assetId: string, trackId?: string, at?: numbe
     look: newLook(),
     motion: null,
     blend: 'normal',
+    mask: null,
   }
   insert(track.clips, clip)
   return clip.id
@@ -409,7 +435,7 @@ export function split(p: Project, id: string, offset: number) {
   const next = copyOf(clip)
   if ('motion' in clip && 'motion' in next && clip.motion) {
     // Both parts together move exactly as before.
-    if ('keys' in clip.motion) shiftKeys(next, offset)
+    if ('keys' in clip.motion) shiftMotion(next, offset)
     else {
       const { from, to } = clip.motion
       const { scale, x, y } = poseAt(clip, clip.startUs + offset)
@@ -418,8 +444,10 @@ export function split(p: Project, id: string, offset: number) {
     }
   }
   next.startUs = clip.startUs + offset
-  if ('assetId' in clip && 'assetId' in next)
+  if ('assetId' in clip && 'assetId' in next) {
+    shiftLevels(next, offset)
     clip.outUs = next.inUs = clamp(sourceAt(clip, next.startUs), clip.inUs + 1, clip.outUs - 1)
+  }
   next.durationUs = clip.durationUs - offset
   clip.durationUs = offset
   if ('title' in clip && 'title' in next) {
@@ -596,6 +624,105 @@ export function removeKey(p: Project, id: string, at: number) {
   const keys = found.clip.motion.keys.filter((k) => !near(p, k, at))
   found.clip.motion = keys.length ? { keys } : null
 }
+export function setMask(p: Project, id: string, mask: Mask | null) {
+  const at = editableVideo(p, id)
+  if (at) at.clip.mask = mask && { ...mask }
+}
+export function setLevels(p: Project, id: string, levels: readonly Level[]) {
+  const at = editable(p, id)
+  if (at && 'levels' in at.clip) at.clip.levels = levels.map((l) => ({ ...l }))
+}
+export function setClear(p: Project, id: string, clear: boolean) {
+  const at = editable(p, id)
+  if (at && 'clear' in at.clip) at.clip.clear = clear
+}
+/** Plays a changed copy in place of the source of one clip. The copy starts at a source time of the original. */
+export function replaceSource(p: Project, id: string, asset: Asset, from: number) {
+  const at = editableVideo(p, id)
+  if (!at) throw Error('Unlock the track of this clip first.')
+  p.assets.push(asset)
+  const { clip } = at
+  if (clip.outUs - from > asset.duration) throw Error('The new clip is too short.')
+  clip.assetId = asset.id
+  clip.inUs -= from
+  clip.outUs -= from
+}
+/** Moves a title along a path with keyframes. Values are fractions of the canvas from the first point. */
+export function followPath(p: Project, id: string, path: readonly { t: number; x: number; y: number }[]) {
+  const at = editableTitle(p, id)
+  if (!at || !path.length) return
+  const every = Math.ceil(path.length / 900)
+  const keys = path
+    .filter((_, i) => i % every === 0 || i === path.length - 1)
+    .map(({ t, x, y }) => ({ ...still, x, y, at: t - at.clip.startUs, ease: 'linear' as const }))
+  at.clip.motion = { keys }
+}
+export type Range = { from: number; to: number }
+/**
+ * Removes time ranges from the whole sequence. Audio on other tracks than the given one is music or
+ * atmosphere: it keeps playing and is not cut. Titles get shorter instead of being cut in two.
+ */
+export function cutRanges(p: Project, trackId: string | null, ranges: readonly Range[]) {
+  const affected = p.sequence.tracks.filter((t) => t.type !== 'audio' || !trackId || t.id === trackId)
+  const locked = affected.find((t) => t.locked && t.clips.length)
+  if (locked) throw Error('Unlock ' + locked.name + ' first, so that everything stays together.')
+  const { fps } = p.canvas
+  const cuts = ranges
+    .map(({ from, to }) => ({
+      from: frameUs(Math.ceil((from * fps) / US - 0.01), fps),
+      to: frameUs(Math.floor((to * fps) / US + 0.01), fps),
+    }))
+    .filter((r) => r.to > r.from)
+    .sort((a, b) => a.from - b.from)
+  const removed = (t: number) => cuts.reduce((sum, r) => sum + Math.max(0, Math.min(t, r.to) - r.from), 0)
+  for (const track of affected) {
+    if (track.type === 'title') {
+      track.clips = track.clips.flatMap((clip) => {
+        const start = clip.startUs - removed(clip.startUs),
+          end = clipEnd(clip) - removed(clipEnd(clip))
+        // Movement that starts inside a removed part continues where the title now starts.
+        const covered = cuts.find((r) => r.from <= clip.startUs && r.to > clip.startUs)
+        if (covered) shiftKeys(clip, covered.to - clip.startUs)
+        return end > start ? [{ ...clip, startUs: start, durationUs: end - start }] : []
+      })
+      continue
+    }
+    for (const { from, to } of cuts)
+      for (const edge of [from, to]) {
+        const clip = track.clips.find((c) => c.startUs < edge && clipEnd(c) > edge)
+        if (clip) split(p, clip.id, edge - clip.startUs)
+      }
+    const kept = (c: Clip | AudioClip) => !cuts.some((r) => c.startUs >= r.from && clipEnd(c) <= r.to)
+    if (track.type === 'video') track.clips = track.clips.filter(kept)
+    else track.clips = track.clips.filter(kept)
+    for (const clip of track.clips) clip.startUs -= removed(clip.startUs)
+  }
+  return cuts.reduce((sum, r) => sum + r.to - r.from, 0)
+}
+const [duckDown, duckUp] = [300_000, 600_000]
+/** Lowers the clips of a music track while somebody speaks. It replaces the volume points of the track. */
+export function duck(p: Project, trackId: string, speech: readonly Range[], depth: number) {
+  const track = p.sequence.tracks.find((t) => t.id === trackId)
+  if (track?.type !== 'audio' || track.locked) return
+  const joined: Range[] = []
+  for (const r of [...speech].sort((a, b) => a.from - b.from)) {
+    const last = joined.at(-1)
+    // Music that comes back for a moment only distracts.
+    if (last && r.from - last.to < 1.5 * US) last.to = Math.max(last.to, r.to)
+    else joined.push({ ...r })
+  }
+  for (const clip of track.clips) {
+    const local = (t: number) => Math.round(t - clip.startUs)
+    clip.levels = joined
+      .filter((r) => r.to + duckUp > clip.startUs && r.from - duckDown < clipEnd(clip))
+      .flatMap((r) => [
+        { at: local(r.from) - duckDown, gain: 1 },
+        { at: local(r.from), gain: depth },
+        { at: local(r.to), gain: depth },
+        { at: local(r.to) + duckUp, gain: 1 },
+      ])
+  }
+}
 /** Puts captions on a new title track, on whole frames. */
 export function addCaptions(
   p: Project,
@@ -689,8 +816,9 @@ export function setSpeed(p: Project, id: string, wanted: number) {
   // Audio keeps its place on the timeline, so nothing makes room for it.
   if (track.type === 'audio' && clip.startUs + after > (clips[index + 1]?.startUs ?? Infinity))
     throw Error('At this speed the clip would run into the next one. Move that clip first.')
+  const scale = clip.speed / speed
+  clip.levels = clip.levels.map((p) => ({ ...p, at: Math.round(p.at * scale) }))
   if ('motion' in clip && clip.motion && 'keys' in clip.motion) {
-    const scale = clip.speed / speed
     clip.motion = { keys: clip.motion.keys.map((k) => ({ ...k, at: Math.round(k.at * scale) })) }
   }
   clip.speed = speed

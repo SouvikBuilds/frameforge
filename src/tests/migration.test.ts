@@ -7,6 +7,7 @@ import v5 from './fixtures/project-v5.json'
 import v6 from './fixtures/project-v6.json'
 import v7 from './fixtures/project-v7.json'
 import v8 from './fixtures/project-v8.json'
+import v9 from './fixtures/project-v9.json'
 import { newVisual, readProject } from '../types/project'
 import { compile, frameUs, sampleTime } from '../engine/timeline'
 import { sampleAt } from '../engine/audio/render'
@@ -24,16 +25,23 @@ function phase1(p: V1) {
 }
 const paced = (c: object) => {
   const { inUs, outUs } = c as { inUs: number; outUs: number }
-  return { durationUs: outUs - inUs, speed: 1, gain: 1 }
+  return { durationUs: outUs - inUs, speed: 1, gain: 1, ...c, levels: [], clear: false }
 }
 const withKind = (assets: object[]) => assets.map((a) => ({ kind: 'video', ...a }))
 type Old = { assets: object[]; sequence: { tracks: { type: string; clips: object[] }[] } }
 const plainLook = { brightness: 0, contrast: 0, saturation: 0, warmth: 0, fade: 0, vignette: 0 }
-const plainText = { outlineColor: '#000000', outline: 0, shadow: 0, boxColor: '#000000', box: 0 }
+const plainText = {
+  graphic: null,
+  outlineColor: '#000000',
+  outline: 0,
+  shadow: 0,
+  boxColor: '#000000',
+  box: 0,
+}
 /** What a layered project becomes: the same clips with every later feature switched off. */
 const current = (old: Old, assets: object[]) => ({
   ...old,
-  schemaVersion: 9,
+  schemaVersion: 10,
   assets,
   sequence: {
     ...old.sequence,
@@ -43,12 +51,13 @@ const current = (old: Old, assets: object[]) => ({
         if (t.type === 'video') {
           const { dissolve = null } = c as { dissolve?: object | null }
           return {
-            look: plainLook,
             motion: null,
             blend: 'normal',
             ...c,
-            dissolve: dissolve && { kind: 'dissolve', ...dissolve },
             ...paced(c),
+            dissolve: dissolve && { kind: 'dissolve', ...dissolve },
+            look: { ...plainLook, ...(c as { look?: object }).look, lut: null, lutAmount: 1 },
+            mask: null,
           }
         }
         return 'title' in c
@@ -67,7 +76,7 @@ describe('schema 1 migration', () => {
     expect(source).toEqual(v1)
     const { sequence, schemaVersion, ...rest } = p
     const { sequence: before, schemaVersion: _, ...expected } = v1
-    expect(schemaVersion).toBe(9)
+    expect(schemaVersion).toBe(10)
     expect(rest).toEqual({ ...expected, assets: withKind(v1.assets) })
     expect({ id: sequence.id, name: sequence.name }).toEqual({ id: before.id, name: before.name })
     expect(sequence.tracks).toHaveLength(1)
@@ -88,10 +97,11 @@ describe('schema 1 migration', () => {
         startUs: start,
         visual: newVisual(),
         dissolve: null,
-        look: plainLook,
         motion: null,
         blend: 'normal',
         ...paced(clip),
+        look: { ...plainLook, lut: null, lutAmount: 1 },
+        mask: null,
       })),
     )
     expect(readProject(JSON.parse(JSON.stringify(p)))).toEqual(p)
@@ -128,7 +138,7 @@ describe('schema 1 migration', () => {
   it('chains from version 0', () => {
     const { muted: _, ...track } = v1.sequence.track
     const p = readProject({ ...v1, schemaVersion: 0, sequence: { ...v1.sequence, track } })
-    expect(p.schemaVersion).toBe(9)
+    expect(p.schemaVersion).toBe(10)
     expect(compile(p).videos[0]!.track.muted).toBe(false)
   })
   it('rejects damaged references, extra fields and unsupported versions', () => {
@@ -139,7 +149,7 @@ describe('schema 1 migration', () => {
     range.sequence.track.clips[4]!.outUs = 7340001
     expect(() => readProject(range)).toThrow()
     expect(() => readProject({ ...v1, extra: 1 })).toThrow()
-    expect(() => readProject({ ...v1, schemaVersion: 10 })).toThrow('different editor version')
+    expect(() => readProject({ ...v1, schemaVersion: 11 })).toThrow('different editor version')
     expect(() => readProject({ ...v1, schemaVersion: -1 })).toThrow('different editor version')
   })
 })
@@ -187,7 +197,7 @@ describe('schema 5 migration', () => {
 describe('schema 6 migration', () => {
   it('switches color, movement and title styles off', () => {
     expect(readProject(structuredClone(v6))).toEqual(current(v6, v6.assets))
-    expect(() => readProject({ ...v6, schemaVersion: 9 })).toThrow()
+    expect(() => readProject({ ...v6, schemaVersion: 10 })).toThrow()
   })
 })
 
@@ -196,7 +206,7 @@ describe('schema 7 migration', () => {
     const p = readProject(structuredClone(v7))
     expect(p).toEqual(current(v7, v7.assets))
     expect(JSON.stringify(p)).toContain('"from"')
-    expect(() => readProject({ ...v7, schemaVersion: 9 })).toThrow()
+    expect(() => readProject({ ...v7, schemaVersion: 10 })).toThrow()
   })
 })
 
@@ -205,6 +215,15 @@ describe('schema 8 migration', () => {
     const p = readProject(structuredClone(v8))
     expect(p).toEqual(current(v8, v8.assets))
     for (const kept of ['"keys"', '"push"', '"screen"']) expect(JSON.stringify(p)).toContain(kept)
-    expect(() => readProject({ ...v8, schemaVersion: 9 })).toThrow()
+    expect(() => readProject({ ...v8, schemaVersion: 10 })).toThrow()
+  })
+})
+
+describe('schema 9 migration', () => {
+  it('keeps speed and volume and switches the later features off', () => {
+    const p = readProject(structuredClone(v9))
+    expect(p).toEqual(current(v9, v9.assets))
+    expect(JSON.stringify(p)).toContain('"speed":2')
+    expect(() => readProject({ ...v9, schemaVersion: 10 })).toThrow()
   })
 })

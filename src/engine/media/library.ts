@@ -1,14 +1,17 @@
 import type { InputAudioTrack } from 'mediabunny'
 import { US } from '../timeline'
 import { uid, type Asset } from '../../types/project'
-import { getMedia, saveMedia } from '../../storage/local'
+import { getMedia, lightKey, removeMedia, saveMedia } from '../../storage/local'
+import { loadResource, parseCube } from '../renderer/resources'
 
 /** Loudest value per bucket from 0 to 255, evenly spread over the file. */
 export type Peaks = Uint8Array
-type Entry = { file: File; poster?: string; peaks?: Peaks }
+/** A light copy has a small picture. Only the preview plays it. */
+type Entry = { file: File; poster?: string; peaks?: Peaks; light?: File }
 /** The stored preview blob is a JPEG poster for video and raw peaks for audio. */
 async function entry(file: File, asset: Asset, preview?: Blob): Promise<Entry> {
-  if (!preview) return { file }
+  if (asset.kind === 'image' || asset.kind === 'lut') await loadResource(asset.id, asset.kind, file)
+  if (!preview?.size) return { file }
   return asset.kind === 'audio'
     ? { file, peaks: new Uint8Array(await preview.arrayBuffer()) }
     : { file, poster: URL.createObjectURL(preview) }
@@ -23,7 +26,13 @@ export async function restoreMedia(assets: Asset[]) {
   const restored = new Map<string, Entry>()
   for (const a of assets) {
     const data = await getMedia(a.storageId)
-    if (data && data.file.size === a.size) restored.set(a.storageId, await entry(data.file, a, data.poster))
+    if (data && data.file.size === a.size) {
+      const item = await entry(data.file, a, data.poster).catch(() => undefined)
+      if (!item) continue
+      const light = a.kind === 'video' ? await getMedia(lightKey(a.storageId)) : null
+      if (light?.file.size) item.light = light.file
+      restored.set(a.storageId, item)
+    }
   }
   releaseMedia()
   for (const [key, value] of restored) entries.set(key, value)
@@ -96,8 +105,49 @@ async function inspectAudio(file: File, track: InputAudioTrack): Promise<{ asset
   }
   return { asset, poster: new Blob([peaks]) }
 }
-export async function inspectFile(file: File) {
+const still = (file: File, kind: 'image' | 'lut') => ({
+  kind,
+  id: uid(),
+  storageId: uid(),
+  name: file.name,
+  mime: file.type,
+  size: file.size,
+  modified: file.lastModified,
+  duration: 5 * US,
+  firstUs: 0,
+})
+const jpeg = async (canvas: OffscreenCanvas | HTMLCanvasElement) =>
+  'convertToBlob' in canvas
+    ? canvas.convertToBlob({ type: 'image/jpeg', quality: 0.8 })
+    : new Promise<Blob>((ok, no) =>
+        canvas.toBlob((b) => (b ? ok(b) : no(Error('Thumbnail failed'))), 'image/jpeg', 0.8),
+      )
+async function inspectImage(file: File): Promise<{ asset: Asset; poster: Blob }> {
+  const picture = await createImageBitmap(file).catch(() => {
+    throw Error('This picture cannot be read. Use PNG, JPG or WebP.')
+  })
+  const { width, height } = picture
+  try {
+    if (width * height > 50_000_000) throw Error('Use a picture of up to 50 megapixels.')
+    const fit = Math.min(320 / width, 180 / height)
+    const canvas = new OffscreenCanvas(320, 180),
+      ctx = canvas.getContext('2d')!
+    ctx.fillStyle = '#2a2d34'
+    ctx.fillRect(0, 0, 320, 180)
+    ctx.drawImage(picture, 160 - (width * fit) / 2, 90 - (height * fit) / 2, width * fit, height * fit)
+    return { asset: { ...still(file, 'image'), kind: 'image', width, height }, poster: await jpeg(canvas) }
+  } finally {
+    picture.close()
+  }
+}
+export async function inspectFile(file: File): Promise<{ asset: Asset; poster: Blob }> {
   if (!file.size || file.size > 20 * 1024 ** 3) throw Error('Choose a nonempty file up to 20 GB.')
+  if (/\.cube$/i.test(file.name)) {
+    if (file.size > 20e6) throw Error('This color table is too large.')
+    parseCube(await file.text())
+    return { asset: { ...still(file, 'lut'), kind: 'lut' }, poster: new Blob([]) }
+  }
+  if (file.type.startsWith('image/')) return inspectImage(file)
   if (!('VideoDecoder' in globalThis))
     throw Error('WebCodecs is unavailable. Use current desktop Chrome on a secure origin.')
   const { CanvasSink, openInput } = await import('../decoder/input')
@@ -162,13 +212,7 @@ export async function inspectFile(file: File) {
     }).getCanvas(first + Math.min(0.4, duration / US / 4))
     if (!frame) throw Error('The first video frame could not be decoded.')
     const canvas = frame.canvas
-    const poster =
-      'convertToBlob' in canvas
-        ? await canvas.convertToBlob({ type: 'image/jpeg', quality: 0.8 })
-        : await new Promise<Blob>((ok, no) =>
-            canvas.toBlob((b) => (b ? ok(b) : no(Error('Thumbnail failed'))), 'image/jpeg', 0.8),
-          )
-    return { asset, poster }
+    return { asset, poster: await jpeg(canvas) }
   } finally {
     input.dispose()
   }
@@ -195,4 +239,25 @@ export async function ingest(file: File, original?: Asset) {
   }
   entries.set(asset.storageId, await entry(file, asset, poster))
   return { asset, persisted }
+}
+/** Adds a file that the editor made. The entry then uses the stored copy, so the temporary file can go. */
+export async function adopt(file: File) {
+  const result = await ingest(file)
+  if (result.persisted) {
+    const stored = await getMedia(result.asset.storageId)
+    if (stored) entries.get(result.asset.storageId)!.file = stored.file
+  }
+  return result
+}
+export async function keepLight(asset: Asset, file: File) {
+  const item = media(asset)
+  if (!item) return
+  const key = lightKey(asset.storageId)
+  await saveMedia(key, file, new Blob([]))
+  item.light = (await getMedia(key))?.file ?? file
+}
+export async function dropLight(asset: Asset) {
+  const item = media(asset)
+  if (item) delete item.light
+  await removeMedia(lightKey(asset.storageId))
 }

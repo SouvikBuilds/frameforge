@@ -4,6 +4,11 @@ import {
   addAudio,
   addCaptions,
   addTitle as insertTitle,
+  cutRanges,
+  followPath,
+  replaceSource,
+  setGain,
+  setLook,
   append,
   compile,
   duplicate as duplicateClip,
@@ -17,16 +22,19 @@ import {
   split,
   trim,
   US,
+  type Range,
   type Timeline,
 } from '../engine/timeline'
 import { newProject, readProject, uid, type Asset, type Project } from '../types/project'
-import { ingest, media, restoreMedia } from '../engine/media/library'
-import { lastProject, removeStaleOutputs, saveProject } from '../storage/local'
+import { adopt, dropLight, ingest, keepLight, media, restoreMedia } from '../engine/media/library'
+import { lastProject, outputName, removeOutput, removeStaleOutputs, saveProject } from '../storage/local'
 import { loadFonts } from '../engine/media/fonts'
 import { captions, captionStyle } from '../engine/speech/captions'
 import type { Word } from '../engine/speech/pieces'
 import { quoteTitle, type Quote } from '../engine/media/quotes'
 import { player } from '../engine/playback/player'
+import { soundOnly } from '../engine/tools/client'
+import type { CopyKind, Task, ToolResult } from '../engine/tools/job'
 
 type Editor = {
   history: History
@@ -36,6 +44,17 @@ type Editor = {
   notice: string
   status: 'New' | 'Unsaved' | 'Saving' | 'Saved' | 'Save failed'
   volatile: boolean
+  /** A task that runs in a dialog. */
+  tool: Tool | null
+  /** Waits for a click on the preview. Values are fractions of the picture. */
+  pick: ((x: number, y: number) => void) | null
+}
+export type Tool = {
+  title: string
+  /** Shown before the task starts. Without it the task starts at once. */
+  ask?: string
+  task: Task
+  done: (result: ToolResult) => void | Promise<void>
 }
 const initial = newProject()
 export const useEditor = create<Editor>(() => ({
@@ -46,6 +65,8 @@ export const useEditor = create<Editor>(() => ({
   notice: '',
   status: 'New',
   volatile: false,
+  tool: null,
+  pick: null,
 }))
 export const state = useEditor.getState
 const set = useEditor.setState
@@ -112,6 +133,25 @@ export function addClip(asset: Asset, target: Target = {}) {
   }
   const near = usable(selectedSpan()?.trackId)
   const trackId = (usable(target.trackId) ?? (near?.track.locked ? undefined : near))?.track.id
+  if (asset.kind === 'image') {
+    const { width, height } = s.history.project.canvas
+    // A quarter of the picture is a good start for a sticker or logo.
+    const tall = Math.min(0.5, (0.5 * width) / height / (asset.width / asset.height))
+    const graphic = {
+      kind: 'image' as const,
+      width: (tall * asset.width) / asset.height,
+      height: tall,
+      assetId: asset.id,
+    }
+    addTitle({ text: '', graphic }, target)
+    return
+  }
+  if (asset.kind === 'lut') {
+    const span = selectedSpan()
+    if (span?.kind === 'media') change((p) => setLook(p, span.clip.id, { lut: asset.id }))
+    else notify('Select a video clip first, then click the color table to use it.')
+    return
+  }
   let id = ''
   try {
     const next = edit(s.history, (p) => {
@@ -128,12 +168,17 @@ export function addClip(asset: Asset, target: Target = {}) {
   }
 }
 /** Adds a title at the playhead and shows it with its entrance finished. */
-export function addTitle(style?: Parameters<typeof insertTitle>[3]) {
+export function addTitle(style?: Parameters<typeof insertTitle>[3], target: Target = {}) {
   const near = selectedSpan()
   let id = ''
   try {
     const next = edit(state().history, (p) => {
-      id = insertTitle(p, player.snapshot().time, near?.kind === 'title' ? near.trackId : undefined, style)
+      id = insertTitle(
+        p,
+        target.at ?? player.snapshot().time,
+        target.trackId ?? (near?.kind === 'title' ? near.trackId : undefined),
+        style,
+      )
     })
     const { fps } = next.project.canvas
     commit(
@@ -161,6 +206,142 @@ export function addSubtitles(words: readonly Word[], bengali: boolean) {
     return false
   }
 }
+/** Removes pauses in one undo step. Returns the removed time. */
+export function cutSilence(trackId: string | null, ranges: readonly Range[]) {
+  let removed = 0
+  try {
+    const next = edit(state().history, (p) => {
+      removed = cutRanges(p, trackId, ranges)
+    })
+    commit(next, null, 0)
+  } catch (error) {
+    notify(explain(error))
+  }
+  return removed
+}
+const start = (tool: Tool) => {
+  player.pause()
+  set({ tool })
+}
+export const closeTool = () => set({ tool: null })
+const copies: Record<CopyKind, { title: string; suffix: string; ask: string }> = {
+  background: {
+    title: 'Remove background',
+    suffix: ' (no background)',
+    ask: 'Keeps people and makes everything behind them transparent. It works for people only. The first time, this downloads about 50 MB from Hugging Face and jsDelivr. Your video is not uploaded.',
+  },
+  steady: {
+    title: 'Steady the shot',
+    suffix: ' (steady)',
+    ask: 'Smooths out camera shake. The picture is enlarged by 12 percent to hide the moving edges.',
+  },
+  light: {
+    title: 'Make a light copy',
+    suffix: '',
+    ask: 'Makes a small copy of this file for the preview, so large videos play smoothly. Export still uses the original.',
+  },
+}
+const fileOf = (result: Extract<ToolResult, { copy: unknown }>, name: string) => {
+  const type = result.extension === 'mp4' ? 'video/mp4' : 'video/webm'
+  return new File([result.copy], name + '.' + result.extension, { type, lastModified: Date.now() })
+}
+/** Makes a changed copy of the selected video clip, or a light copy of its file. */
+export function copyClip(how: CopyKind) {
+  const span = selectedSpan()
+  if (span?.kind !== 'media') return
+  const { clip, asset } = span
+  const temp = outputName(uid())
+  const whole = how === 'light'
+  const from = whole ? 0 : span.sourceIn,
+    to = whole ? asset.duration : span.sourceOut
+  const { title, suffix, ask } = copies[how]
+  start({
+    title,
+    ask,
+    task: { task: 'copy', assetId: asset.id, from, to, how, temp },
+    done: async (result) => {
+      if (!('copy' in result)) return
+      const file = fileOf(result, asset.name.replace(/\.[^.]+$/, '') + suffix)
+      try {
+        if (whole) {
+          await keepLight(asset, file)
+          player.load(state().history.project)
+          set({ notice: '' })
+          return
+        }
+        const made = await adopt(file)
+        commit(
+          edit(state().history, (p) => replaceSource(p, clip.id, made.asset, from)),
+          clip.id,
+        )
+        if (!made.persisted) set({ volatile: true })
+      } finally {
+        void removeOutput(temp)
+      }
+    },
+  })
+}
+export async function removeLight(asset: Asset) {
+  await dropLight(asset)
+  const { project } = state().history
+  player.load(project)
+  set({ history: { ...state().history } })
+}
+/** Sets the volume of the selected clip so that its loud parts reach the usual level of speech. */
+export function evenOut() {
+  const span = selectedSpan()
+  if (!span || span.kind === 'title') return
+  const { project } = state().history
+  start({
+    title: 'Set a good volume',
+    task: { task: 'sound', project: soundOnly(project, span.trackId), pause: 0.5 },
+    done: (result) => {
+      if (!('sound' in result)) return
+      const part = result.sound.loudness
+        .slice(Math.floor(span.start / 20000), Math.ceil(span.end / 20000))
+        .toSorted()
+      const peak = part[Math.floor(part.length * 0.95)] ?? 0
+      const loud = part.filter((v) => v > peak * 0.25)
+      const level = Math.sqrt(loud.reduce((sum, v) => sum + v * v, 0) / Math.max(1, loud.length))
+      const { gain } = span.clip
+      if (level < 1e-4 || !gain) {
+        notify('This clip is silent.')
+        return
+      }
+      change((p) => setGain(p, span.clip.id, (gain * 0.1) / level))
+      if ((gain * 0.1) / level > 2)
+        notify('This clip is very quiet. It is now at the highest volume, 200 percent.')
+    },
+  })
+}
+/** Lets the user click something in the video, then moves the selected title with it. */
+export function followObject() {
+  const span = selectedSpan()
+  if (span?.kind !== 'title') return
+  const { project } = state().history
+  player.pause()
+  player.seek(span.start)
+  set({
+    pick: (x, y) => {
+      set({ pick: null })
+      start({
+        title: 'Follow an object',
+        task: { task: 'follow', project, from: span.start, to: span.end, x, y },
+        done: (result) => {
+          if (!('path' in result)) return
+          change((p) => followPath(p, span.clip.id, result.path))
+          if (result.lost) {
+            const seconds = ((result.path.at(-1)?.t ?? span.start) - span.start) / US
+            notify(
+              'The object was lost after ' + seconds.toFixed(1) + ' s. The title stays there from then on.',
+            )
+          }
+        },
+      })
+    },
+  })
+}
+export const stopPicking = () => set({ pick: null })
 export function addQuote(quote: Quote) {
   const { width, height } = state().history.project.canvas
   addTitle(quoteTitle(quote, width / height))

@@ -1045,6 +1045,97 @@ dialog small {
   justify-content: space-between;
   margin-block: 6px;
 }
+.elements {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(64px, 1fr));
+  gap: 8px;
+}
+.elements button {
+  display: grid;
+  place-items: center;
+  aspect-ratio: 1;
+  border: 1px solid #30343c;
+  border-radius: 8px;
+  background: #20232a;
+}
+.elements button:hover,
+.elements button:focus-visible {
+  border-color: var(--orange);
+}
+.elements canvas {
+  width: 48px;
+  height: 48px;
+}
+.stickers {
+  grid-template-columns: repeat(auto-fill, minmax(44px, 1fr));
+  gap: 6px;
+}
+.stickers button {
+  font-size: 24px;
+}
+.commands {
+  display: flex;
+  flex-direction: column;
+  max-height: 46dvh;
+}
+.commands button {
+  display: flex;
+  justify-content: space-between;
+  padding: 9px 10px;
+  border-radius: 6px;
+  text-align: left;
+}
+.commands button.chosen,
+.commands button:hover {
+  background: #2b2f38;
+}
+.shortcuts {
+  max-height: 46dvh;
+}
+.key-button:hover kbd,
+.key-button:focus-visible kbd {
+  border-color: var(--orange);
+}
+.check-field {
+  cursor: pointer;
+}
+.tool-buttons {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.pick {
+  position: absolute;
+  inset: 0;
+  cursor: crosshair;
+  background: #0003;
+}
+.pick span {
+  position: absolute;
+  top: 12px;
+  left: 50%;
+  translate: -50%;
+  padding: 6px 12px;
+  border-radius: 6px;
+  background: #000c;
+  font-size: 13px;
+}
+.scopes {
+  position: absolute;
+  right: 8px;
+  bottom: 8px;
+  display: flex;
+  gap: 6px;
+  padding: 6px;
+  border-radius: 8px;
+  background: #000000d0;
+  pointer-events: none;
+}
+.scopes canvas {
+  position: static;
+  width: auto;
+  height: 110px;
+}
 .snap {
   gap: 4px;
   color: #c0c5ce;

@@ -40,9 +40,31 @@ Select a video or audio clip and use **Speed and volume** in the Inspector. Spee
 
 Select a clip and set **Movement** to **Keyframes**. Move the playhead, change a value, and the editor adds a keyframe there. Diamonds on the clip show the keyframes. **Speed to next** sets how the movement starts and stops. To change a transition, add a cross-dissolve, select the second clip and choose another **Transition**. **Blend mode** mixes a clip with the tracks below it.
 
+### Silent parts, music and voice
+
+**Cut silent parts** in the timeline toolbar finds pauses and removes them from the video, titles and voice in one step. Choose the voice track if music on another track should keep playing. **Lower music under speech** makes a music track quieter while somebody speaks. In **Speed and volume**, **Clearer voice** reduces rumble and lifts speech, and **Set a good volume** brings a clip to a normal level.
+
+### Shapes, stickers, pictures and masks
+
+The shapes button in the timeline toolbar adds shapes, emoji and your own pictures or logo. They sit on title tracks, so they have the same animations and keyframes as titles. You can also import PNG, JPG and WebP files. Select a video clip and choose a **Mask shape** to show only a part of it.
+
+### Video tools
+
+Select a video clip and use **Video tools** in the Inspector. The first two make a new file in the library and use it for the clip. **Undo** brings the original back.
+
+* **Remove background** keeps people and makes the rest transparent. Put another video on a track below. The first time, this downloads about 50 MB. The video is not uploaded.
+* **Steady the shot** reduces camera shake and enlarges the picture by 12 percent.
+* **Make a light copy** helps when a large video does not play smoothly. Export still uses the original.
+
+To make a title, shape or sticker move with something in the video, select it, click **Follow an object** and click the object.
+
+### Shortcuts and commands
+
+**Cmd/Ctrl K** finds any command by name. The keyboard icon lists the shortcuts. Click one to change it.
+
 ### Color, movement and text style
 
-Select a video clip and choose a **Filter** under Color, or move the sliders. **Use on all video clips** gives the whole video one look. **Movement** adds a slow zoom or pan to a clip or a title. For titles, **Readability** adds a shadow, an outline or a background box, and the **Word by word** entrance reveals the text one word at a time.
+Select a video clip and choose a **Filter** under Color, or move the sliders. **Color style** adds one of the included styles or an imported `.cube` LUT. The chart icon above the preview shows color scopes. **Use on all video clips** gives the whole video one look. **Movement** adds a slow zoom or pan to a clip or a title. For titles, **Readability** adds a shadow, an outline or a background box, and the **Word by word** entrance reveals the text one word at a time.
 
 ### Cross-dissolve
 

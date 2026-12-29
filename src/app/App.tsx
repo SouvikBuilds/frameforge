@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { X, LoaderCircle } from 'lucide-react'
 import { Library } from '../components/media/Library'
 import { Preview } from '../components/preview/Preview'
@@ -12,7 +12,12 @@ import { ExportDialog } from '../components/export/ExportDialog'
 import { Button } from '../components/ui/button'
 import { player } from '../engine/playback/player'
 import { clamp } from '../engine/timeline'
-import { addTitle, boot, cut, erase, notify, save, state, undo, useEditor } from '../stores/editor'
+import { boot, notify, useEditor } from '../stores/editor'
+import { commands } from '../config/commands'
+import { commandFor, shortcutOf } from '../config/shortcuts'
+import { Commands } from '../components/editor/Commands'
+import { Elements } from '../components/editor/Elements'
+import { Duck, Silence, ToolDialog } from '../components/editor/Tools'
 
 export function App() {
   const [dialog, show] = useState<Modal>(null)
@@ -22,7 +27,8 @@ export function App() {
   const [height, resize] = useState(32)
   const busy = useEditor((s) => s.busy),
     notice = useEditor((s) => s.notice),
-    volatile = useEditor((s) => s.volatile)
+    volatile = useEditor((s) => s.volatile),
+    tool = useEditor((s) => s.tool)
   const open = useCallback((value: Modal) => {
     player.pause()
     show(value)
@@ -31,73 +37,30 @@ export function App() {
   useEffect(() => {
     void boot()
   }, [])
+  const actions = useMemo(
+    () => ({ open, zoom: (steps: number) => setZoom((z) => clamp(z + steps, -80, 104)) }),
+    [open],
+  )
   useEffect(() => {
     function key(e: KeyboardEvent) {
       if (
         dialog ||
         busy ||
+        tool ||
         e.defaultPrevented ||
         e.altKey ||
         (e.target instanceof Element && e.target.closest('input,textarea,select,[contenteditable=true]'))
       )
         return
-      const k = e.key.toLowerCase(),
-        mod = e.ctrlKey || e.metaKey
-      if (mod && k === 'z') {
-        e.preventDefault()
-        undo(e.shiftKey)
-        return
-      }
-      if (mod && k === 's') {
-        e.preventDefault()
-        void save()
-        return
-      }
-      if (mod) return
-      switch (k) {
-        case ' ':
-          player.toggle()
-          break
-        case 'arrowleft':
-          player.step(-1)
-          break
-        case 'arrowright':
-          player.step(1)
-          break
-        case 'home':
-          player.seek(0)
-          break
-        case 'end':
-          player.seek(state().timeline.total)
-          break
-        case 't':
-          addTitle()
-          break
-        case 's':
-          cut()
-          break
-        case 'delete':
-        case 'backspace':
-          erase(e.shiftKey)
-          break
-        case '+':
-        case '=':
-          setZoom((z) => Math.min(104, z + 8))
-          break
-        case '-':
-          setZoom((z) => Math.max(-80, z - 8))
-          break
-        case '?':
-          open('help')
-          break
-        default:
-          return
-      }
+      const pressed = shortcutOf(e),
+        id = pressed && commandFor(pressed)
+      if (!id) return
       e.preventDefault()
+      commands[id](actions)
     }
     window.addEventListener('keydown', key)
     return () => window.removeEventListener('keydown', key)
-  }, [dialog, busy, open])
+  }, [dialog, busy, tool, actions])
   return (
     <div className="editor" onDragOver={(e) => e.preventDefault()} onDrop={(e) => e.preventDefault()}>
       <Toolbar
@@ -134,18 +97,18 @@ export function App() {
         }}
       />
       <div className="bottom" style={{ height: height + 'dvh' }}>
-        <Timeline
-          openQuotes={() => open('quotes')}
-          openSubtitles={() => open('subtitles')}
-          zoom={zoom}
-          setZoom={(v) => setZoom(clamp(v, -80, 104))}
-        />
+        <Timeline open={open} zoom={zoom} setZoom={(v) => setZoom(clamp(v, -80, 104))} />
       </div>
       {dialog === 'new' && <Create close={close} />}
       {dialog === 'open' && <Projects close={close} />}
       {dialog === 'export' && <ExportDialog close={close} />}
       {dialog === 'subtitles' && <Subtitles close={close} />}
       {dialog === 'quotes' && <Quotes close={close} />}
+      {dialog === 'silence' && <Silence close={close} />}
+      {dialog === 'duck' && <Duck close={close} />}
+      {dialog === 'elements' && <Elements close={close} />}
+      {dialog === 'commands' && <Commands close={close} actions={actions} />}
+      {tool && <ToolDialog tool={tool} />}
       {dialog === 'help' && <Help close={close} />}
       {busy && (
         <div className="busy">

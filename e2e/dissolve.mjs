@@ -1,7 +1,7 @@
 // Cross-dissolve in preview, playback and export.
 import { strict as assert } from 'node:assert'
 import { dir } from './fixture.mjs'
-import { editorUrl, exportFile, frames, launch, pcm, tone } from './helpers.mjs'
+import { drawn, editorUrl, exportFile, frames, launch, pcm, tone } from './helpers.mjs'
 import { expected, generatePair } from './dissolve-media.mjs'
 const [a, b] = generatePair('dissolve')
 const app = await launch()
@@ -21,7 +21,7 @@ try {
     for (const frame of [0, 47, 48, 54, 60, 66, 71, 72, 119]) {
       await page.keyboard.press('Home')
       for (let i = 0; i < frame; i++) await page.keyboard.press('ArrowRight')
-      await page.waitForTimeout(150)
+      await drawn(page)
       const value = await middle()
       assert.ok(
         Math.abs(value - expected(frame)) < 6,
@@ -34,7 +34,7 @@ try {
   /** Plays the sequence and returns its length and the longest time without a new frame. */
   const play = async (end) => {
     await page.keyboard.press('Home')
-    await page.waitForTimeout(200)
+    await drawn(page)
     await byName('Play (Space)').click()
     return page.evaluate(async (end) => {
       const start = performance.now(),

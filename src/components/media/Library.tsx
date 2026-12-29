@@ -11,6 +11,7 @@ import {
   Link2,
   Film,
   Music,
+  Palette,
 } from 'lucide-react'
 import { Button } from '../ui/button'
 import { media } from '../../engine/media/library'
@@ -72,7 +73,7 @@ export function Library() {
         type="file"
         ref={input}
         multiple
-        accept="video/mp4,video/webm,video/quicktime,.mov,.mp4,.webm,.m4v,audio/*,.mp3,.wav,.m4a,.aac,.ogg,.flac"
+        accept="video/mp4,video/webm,video/quicktime,.mov,.mp4,.webm,.m4v,audio/*,image/png,image/jpeg,image/webp,image/gif,image/avif,.cube,.mp3,.wav,.m4a,.aac,.ogg,.flac"
         onChange={(e) => {
           void importFiles([...(e.target.files ?? [])], undefined, relink.current)
           e.target.value = ''
@@ -110,7 +111,7 @@ export function Library() {
             <span>
               or <b>browse files</b> to import
             </span>
-            <small>MP4 · MOV · WebM · MP3 · WAV · M4A</small>
+            <small>MP4 · MOV · WebM · MP3 · WAV · PNG · JPG</small>
           </button>
         ) : assets.length === 0 ? (
           <p className="hint">No matching files</p>
@@ -133,10 +134,14 @@ export function Library() {
                       <img src={entry.poster} alt="" />
                     ) : a.kind === 'audio' ? (
                       <Music />
+                    ) : a.kind === 'lut' ? (
+                      <Palette />
                     ) : (
                       <FileVideo2 />
                     )}
-                    <small>{timecode(a.duration, project.canvas.fps).slice(3)}</small>
+                    {(a.kind === 'video' || a.kind === 'audio') && (
+                      <small>{timecode(a.duration, project.canvas.fps).slice(3)}</small>
+                    )}
                   </span>
                   <span className="asset-name truncate">{a.name}</span>
                   <span className="asset-add">{entry ? <Plus /> : <Link2 />}</span>
