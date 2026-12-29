@@ -5,6 +5,7 @@ import { Preview } from '../components/preview/Preview'
 import { Inspector } from '../components/inspector/Inspector'
 import { Timeline } from '../components/timeline/Timeline'
 import { Toolbar, Help, type Modal } from '../components/editor/Toolbar'
+import { Quotes } from '../components/editor/Quotes'
 import { Create, Projects } from '../components/editor/Projects'
 import { ExportDialog } from '../components/export/ExportDialog'
 import { Button } from '../components/ui/button'
@@ -132,11 +133,16 @@ export function App() {
         }}
       />
       <div className="bottom" style={{ height: height + 'dvh' }}>
-        <Timeline zoom={zoom} setZoom={(v) => setZoom(clamp(v, -80, 104))} />
+        <Timeline
+          openQuotes={() => open('quotes')}
+          zoom={zoom}
+          setZoom={(v) => setZoom(clamp(v, -80, 104))}
+        />
       </div>
       {dialog === 'new' && <Create close={close} />}
       {dialog === 'open' && <Projects close={close} />}
       {dialog === 'export' && <ExportDialog close={close} />}
+      {dialog === 'quotes' && <Quotes close={close} />}
       {dialog === 'help' && <Help close={close} />}
       {busy && (
         <div className="busy">

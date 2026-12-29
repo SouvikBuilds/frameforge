@@ -1,8 +1,10 @@
 import ExportWorker from '../../workers/export.worker.ts?worker'
+import { exportFonts } from '../media/fonts'
 import { media } from '../media/library'
 import { uid } from '../../types/project'
 import { compile } from '../timeline'
-import type { Job, Result } from './options'
+import { serveFiles } from './relay'
+import type { Job, Result, WorkerResult } from './options'
 
 export function download(blob: Blob, filename: string) {
   const link = document.createElement('a')
@@ -12,7 +14,10 @@ export function download(blob: Blob, filename: string) {
   link.click()
   setTimeout(() => URL.revokeObjectURL(url), 60000)
 }
-export function runExport(options: Omit<Job, 'temp' | 'files'>, update: (data: Result) => void) {
+export function runExport(
+  options: Omit<Job, 'temp' | 'files' | 'fonts' | 'reader'>,
+  update: (data: Result) => void,
+) {
   const { project } = options
   const files: Job['files'] = {}
   // A hidden and silent track contributes nothing, so its media may be missing.
@@ -24,29 +29,35 @@ export function runExport(options: Omit<Job, 'temp' | 'files'>, update: (data: R
     if (!entry) throw Error('Relink ' + asset.name + ' before export.')
     files[asset.id] = entry.file
   }
+  const fonts = exportFonts(project)
   const worker = new ExportWorker()
+  const ports = serveFiles(files)
+  const stop = () => {
+    worker.terminate()
+    ports.page.close()
+  }
   const temp = 'frameforge-output-' + uid()
   const clear = () =>
     navigator.storage
       ?.getDirectory?.()
       .then((root) => root.removeEntry(temp))
       .catch(() => undefined)
-  worker.onmessage = ({ data }: MessageEvent<Result>) => {
-    if ('file' in data || 'error' in data) worker.terminate()
-    update(data)
+  worker.onmessage = ({ data }: MessageEvent<WorkerResult>) => {
+    if ('file' in data || 'error' in data) stop()
+    update('file' in data ? { file: data.file instanceof Blob ? data.file : new Blob([data.file]) } : data)
   }
   worker.onerror = (event) => {
-    worker.terminate()
+    stop()
     update({ error: event.message || 'The export worker stopped unexpectedly.' })
   }
   try {
-    worker.postMessage({ ...options, temp, files } satisfies Job)
+    worker.postMessage({ ...options, temp, files, fonts, reader: ports.worker } satisfies Job, [ports.worker])
   } catch (error) {
-    worker.terminate()
+    stop()
     throw error
   }
   return (downloaded = false) => {
-    worker.terminate()
+    stop()
     if (downloaded) setTimeout(clear, 60000)
     else void clear()
   }

@@ -1,0 +1,361 @@
+{
+  "schemaVersion": 5,
+  "id": "00000000-0000-4000-8000-000000000001",
+  "name": "Phase 1 project",
+  "created": 1700000000000,
+  "modified": 1700000001000,
+  "canvas": {
+    "width": 1280,
+    "height": 720,
+    "fps": 24,
+    "background": "#000000"
+  },
+  "assets": [
+    {
+      "kind": "video",
+      "id": "00000000-0000-4000-8000-000000000011",
+      "name": "city.mp4",
+      "mime": "video/mp4",
+      "size": 1011,
+      "modified": 1700000000011,
+      "duration": 4000000,
+      "firstUs": 0,
+      "storageId": "00000000-0000-4000-8000-000000000111",
+      "width": 1280,
+      "height": 720,
+      "fps": 24,
+      "codec": "avc",
+      "audio": {
+        "codec": "aac",
+        "channels": 1,
+        "rate": 44100
+      }
+    },
+    {
+      "kind": "video",
+      "id": "00000000-0000-4000-8000-000000000012",
+      "name": "beach.webm",
+      "mime": "video/mp4",
+      "size": 1012,
+      "modified": 1700000000012,
+      "duration": 7340000,
+      "firstUs": 33367,
+      "storageId": "00000000-0000-4000-8000-000000000112",
+      "width": 1920,
+      "height": 1080,
+      "fps": 29.97,
+      "codec": "vp9",
+      "audio": {
+        "codec": "aac",
+        "channels": 2,
+        "rate": 48000
+      }
+    },
+    {
+      "kind": "video",
+      "id": "00000000-0000-4000-8000-000000000013",
+      "name": "silent.mov",
+      "mime": "video/mp4",
+      "size": 1013,
+      "modified": 1700000000013,
+      "duration": 2000000,
+      "firstUs": -20000,
+      "storageId": "00000000-0000-4000-8000-000000000113",
+      "width": 640,
+      "height": 480,
+      "fps": 60,
+      "codec": "avc",
+      "audio": null
+    },
+    {
+      "kind": "audio",
+      "id": "00000000-0000-4000-8000-000000000014",
+      "name": "song.mp3",
+      "mime": "audio/mpeg",
+      "size": 99,
+      "modified": 5,
+      "duration": 5000000,
+      "firstUs": 0,
+      "storageId": "ac85affd-5985-4868-9969-a8f3eb0daf70",
+      "audio": {
+        "codec": "mp3",
+        "channels": 2,
+        "rate": 44100
+      }
+    }
+  ],
+  "sequence": {
+    "id": "00000000-0000-4000-8000-000000000002",
+    "name": "Sequence 01",
+    "tracks": [
+      {
+        "id": "69e1b2fa-5b2d-478b-972b-a60fd8235264",
+        "name": "Audio 1",
+        "type": "audio",
+        "locked": false,
+        "muted": false,
+        "solo": false,
+        "gain": 1,
+        "clips": [
+          {
+            "id": "10526f08-f0ae-478a-86dd-8195375204a8",
+            "assetId": "00000000-0000-4000-8000-000000000014",
+            "startUs": 1500000,
+            "inUs": 0,
+            "outUs": 5000000,
+            "fadeInUs": 500000,
+            "fadeOutUs": 0
+          }
+        ]
+      },
+      {
+        "id": "00000000-0000-4000-8000-000000000003",
+        "name": "Video 1",
+        "visible": true,
+        "locked": false,
+        "type": "video",
+        "muted": false,
+        "solo": false,
+        "gain": 0.5,
+        "clips": [
+          {
+            "id": "00000000-0000-4000-8000-000000000021",
+            "assetId": "00000000-0000-4000-8000-000000000011",
+            "startUs": 0,
+            "inUs": 500000,
+            "outUs": 1100000,
+            "visual": {
+              "fit": "fit",
+              "x": 0,
+              "y": 0,
+              "scale": 1,
+              "rotation": 0,
+              "anchorX": 0.5,
+              "anchorY": 0.5,
+              "opacity": 1,
+              "crop": {
+                "left": 0,
+                "top": 0,
+                "right": 0,
+                "bottom": 0
+              }
+            },
+            "dissolve": null
+          },
+          {
+            "id": "8c9ebedb-7514-49f8-991d-95aad47434d6",
+            "assetId": "00000000-0000-4000-8000-000000000011",
+            "startUs": 600000,
+            "inUs": 1100000,
+            "outUs": 1791667,
+            "visual": {
+              "fit": "fit",
+              "x": 0,
+              "y": 0,
+              "scale": 1,
+              "rotation": 0,
+              "anchorX": 0.5,
+              "anchorY": 0.5,
+              "opacity": 1,
+              "crop": {
+                "left": 0,
+                "top": 0,
+                "right": 0,
+                "bottom": 0
+              }
+            },
+            "dissolve": null
+          },
+          {
+            "id": "00000000-0000-4000-8000-000000000023",
+            "assetId": "00000000-0000-4000-8000-000000000011",
+            "startUs": 3057101,
+            "inUs": 1791667,
+            "outUs": 4000000,
+            "visual": {
+              "fit": "fit",
+              "x": 0,
+              "y": 0,
+              "scale": 1,
+              "rotation": 0,
+              "anchorX": 0.5,
+              "anchorY": 0.5,
+              "opacity": 1,
+              "crop": {
+                "left": 0,
+                "top": 0,
+                "right": 0,
+                "bottom": 0
+              }
+            },
+            "dissolve": null
+          },
+          {
+            "id": "00000000-0000-4000-8000-000000000024",
+            "assetId": "00000000-0000-4000-8000-000000000013",
+            "startUs": 5265434,
+            "inUs": 0,
+            "outUs": 1999999,
+            "visual": {
+              "fit": "fit",
+              "x": 0,
+              "y": 0,
+              "scale": 1,
+              "rotation": 0,
+              "anchorX": 0.5,
+              "anchorY": 0.5,
+              "opacity": 1,
+              "crop": {
+                "left": 0,
+                "top": 0,
+                "right": 0,
+                "bottom": 0
+              }
+            },
+            "dissolve": null
+          },
+          {
+            "id": "00000000-0000-4000-8000-000000000025",
+            "assetId": "00000000-0000-4000-8000-000000000012",
+            "startUs": 7265433,
+            "inUs": 7000000,
+            "outUs": 7173333,
+            "visual": {
+              "fit": "fit",
+              "x": 0,
+              "y": 0,
+              "scale": 1,
+              "rotation": 0,
+              "anchorX": 0.5,
+              "anchorY": 0.5,
+              "opacity": 1,
+              "crop": {
+                "left": 0,
+                "top": 0,
+                "right": 0,
+                "bottom": 0
+              }
+            },
+            "dissolve": null
+          },
+          {
+            "id": "aadf5667-c93e-4d5e-8623-a60c8a4eae93",
+            "assetId": "00000000-0000-4000-8000-000000000011",
+            "startUs": 7438766,
+            "inUs": 166667,
+            "outUs": 4000000,
+            "visual": {
+              "fit": "fit",
+              "x": 0,
+              "y": 0,
+              "scale": 1,
+              "rotation": 0,
+              "anchorX": 0.5,
+              "anchorY": 0.5,
+              "opacity": 1,
+              "crop": {
+                "left": 0,
+                "top": 0,
+                "right": 0,
+                "bottom": 0
+              }
+            },
+            "dissolve": {
+              "fromId": "00000000-0000-4000-8000-000000000025",
+              "us": 333334
+            }
+          }
+        ]
+      },
+      {
+        "id": "dff1f582-673c-4781-83a1-8b93d36ad8f9",
+        "name": "Video 2",
+        "visible": true,
+        "locked": true,
+        "type": "video",
+        "muted": false,
+        "solo": true,
+        "gain": 1,
+        "clips": [
+          {
+            "id": "00000000-0000-4000-8000-000000000022",
+            "assetId": "00000000-0000-4000-8000-000000000012",
+            "startUs": 2500000,
+            "inUs": 1234567,
+            "outUs": 3000001,
+            "visual": {
+              "fit": "fill",
+              "x": 0.25,
+              "y": -0.1,
+              "scale": 0.4,
+              "rotation": 12,
+              "anchorX": 0.5,
+              "anchorY": 0.5,
+              "opacity": 0.7,
+              "crop": {
+                "left": 0.1,
+                "top": 0,
+                "right": 0.2,
+                "bottom": 0.05
+              }
+            },
+            "dissolve": null
+          }
+        ]
+      },
+      {
+        "id": "afe959ae-3628-4b30-99f4-47dfab936aa5",
+        "name": "Titles 1",
+        "visible": true,
+        "locked": false,
+        "type": "title",
+        "clips": [
+          {
+            "id": "b6ce6d8a-4879-4fb8-9333-d523c44c9d72",
+            "startUs": 1000000,
+            "durationUs": 4000000,
+            "title": {
+              "text": "Keep going",
+              "font": "georgia",
+              "size": 0.1,
+              "color": "#ffffff",
+              "align": "left",
+              "x": 0,
+              "y": 0.2,
+              "enter": {
+                "type": "fade",
+                "us": 500000
+              },
+              "exit": {
+                "type": "zoom",
+                "us": 250000
+              }
+            }
+          },
+          {
+            "id": "3021552e-2d4a-479d-b50f-1250e68ae31f",
+            "startUs": 6000000,
+            "durationUs": 4000000,
+            "title": {
+              "text": "Your title here",
+              "font": "sans",
+              "size": 0.1,
+              "color": "#ffffff",
+              "align": "center",
+              "x": 0,
+              "y": 0,
+              "enter": {
+                "type": "fade",
+                "us": 500000
+              },
+              "exit": {
+                "type": "fade",
+                "us": 500000
+              }
+            }
+          }
+        ]
+      }
+    ]
+  }
+}

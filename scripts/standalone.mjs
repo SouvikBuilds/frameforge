@@ -15,7 +15,7 @@ const inline = site
 const notices = read('public/third-party-notices.txt', 'utf8')
   .replaceAll('&', '&amp;')
   .replaceAll('<', '&lt;')
-if (!inline.includes('<script type="module">') || inline.includes('src="./assets/'))
+if (!inline.includes('<script type="module">') || /\.\/assets\/|assets\/[^"']+\.woff2/.test(inline))
   throw Error('Standalone build still references external scripts.')
 write(
   '../FrameForge.html',

@@ -469,10 +469,15 @@ function openClips(p: Project, type: 'title' | 'audio', trackId?: string): AnyCl
   return (tracks.find((t) => t.id === trackId) ?? tracks[0]!).clips
 }
 /** Adds a title in the free space nearest to the requested time, creating a title track when needed. */
-export function addTitle(p: Project, wanted: number, trackId?: string) {
+export function addTitle(
+  p: Project,
+  wanted: number,
+  trackId?: string,
+  { durationUs = titleUs, ...style }: Partial<Title> & { durationUs?: number } = {},
+) {
   const clips = openClips(p, 'title', trackId)
-  const startUs = freeStart(clips, titleUs, wanted)
-  const clip: TitleClip = { id: uid(), startUs, durationUs: titleUs, title: newTitle() }
+  const startUs = freeStart(clips, durationUs, wanted)
+  const clip: TitleClip = { id: uid(), startUs, durationUs, title: { ...newTitle(), ...style } }
   insert(clips, clip)
   return clip.id
 }

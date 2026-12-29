@@ -9,6 +9,10 @@ const packages = [
   'zod',
   'zustand',
   'tailwindcss',
+  '@fontsource/anton',
+  '@fontsource/hind-siliguri',
+  '@fontsource/montserrat',
+  '@fontsource/playfair-display',
 ]
 const notes = packages.map((name) => {
   const path = 'node_modules/' + name + '/'
@@ -20,7 +24,7 @@ const notes = packages.map((name) => {
     '\nhttps://registry.npmjs.org/' +
     name +
     '/-/' +
-    name +
+    name.split('/').at(-1) +
     '-' +
     version +
     '.tgz\n\n' +

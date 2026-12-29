@@ -21,6 +21,8 @@ import {
 import { newProject, readProject, uid, type Asset, type Project } from '../types/project'
 import { ingest, media, restoreMedia } from '../engine/media/library'
 import { lastProject, removeStaleOutputs, saveProject } from '../storage/local'
+import { loadFonts } from '../engine/media/fonts'
+import { quoteTitle, type Quote } from '../engine/media/quotes'
 import { player } from '../engine/playback/player'
 
 type Editor = {
@@ -123,12 +125,12 @@ export function addClip(asset: Asset, target: Target = {}) {
   }
 }
 /** Adds a title at the playhead and shows it with its entrance finished. */
-export function addTitle() {
+export function addTitle(style?: Parameters<typeof insertTitle>[3]) {
   const near = selectedSpan()
   let id = ''
   try {
     const next = edit(state().history, (p) => {
-      id = insertTitle(p, player.snapshot().time, near?.kind === 'title' ? near.trackId : undefined)
+      id = insertTitle(p, player.snapshot().time, near?.kind === 'title' ? near.trackId : undefined, style)
     })
     const { fps } = next.project.canvas
     commit(
@@ -139,6 +141,10 @@ export function addTitle() {
   } catch (error) {
     notify(explain(error))
   }
+}
+export function addQuote(quote: Quote) {
+  const { width, height } = state().history.project.canvas
+  addTitle(quoteTitle(quote, width / height))
 }
 /** Moves one edge of the selected title or audio clip in timeline time. */
 export function trimFree(edge: 'start' | 'end', us: number) {
@@ -273,6 +279,8 @@ export async function switchProject(project: Project, restoring = false) {
 export async function boot() {
   // Best effort. Some origins have no file storage.
   void removeStaleOutputs().catch(() => undefined)
+  // Titles are measured when drawn, so their fonts come first.
+  await loadFonts().catch(() => notify('Bundled title fonts did not load. Reload the editor to try again.'))
   try {
     const p = await lastProject()
     if (p) await switchProject(p, true)

@@ -127,14 +127,32 @@ New folder. No existing project was changed. The plan and module boundaries are 
 
 ### Known limitations
 
-* In Safari only the harness was run: one track and MP4. Dissolves, layers, titles, audio tracks and WebM are untested there, and so is opening `FrameForge.html` as a file.
 * The full-storage message was not triggered by a real full disk.
 * The snapping choice was tested for being remembered. Each distance was not measured by dragging.
 * A dissolve is a whole number of frames on each side of the cut, so its length can be slightly less than requested. Dissolves apply to video tracks only, not titles or audio clips.
 
+## Phase 2 · Quotes, bundled fonts and Safari export complete
+
+### Implemented
+
+* Quote picker in the timeline toolbar. It downloads the Quotable collection (about 2,100 quotes) from GitHub at a fixed revision when opened, and adds the chosen quote as a title at the playhead, sized to fit and long enough to read. No request is made before that, and nothing about the project is sent. The collection has no license, so it is not shipped in the repository or the app. The requested "Avro API" for quotes was not found. Avro is a Bengali typing tool.
+* Bundled title fonts: Montserrat, Playfair, Anton and Hind Siliguri with Bengali. All are under the Open Font License. The page loads them before the first title is drawn and passes the same bytes to the export worker. Schema 6 marks projects that may use them, with `project-v5.json` from the schema 5 code.
+* Safari export from `FrameForge.html` opened as a file. Safari does not let the worker read files there, which was the old I/O error. The page now reads the ranges for the worker (`src/engine/export/relay.ts`) and short exports are returned as bytes.
+* Safari described its MP4 as full range although the pixels are limited range. The export corrects the label.
+
+### Verified
+
+* 66 unit tests, both builds and nine browser suites in Chrome. The quote suite was also run against the real download (`LIVE_QUOTES=1`).
+* `npm run test:safari` exports a dissolve, a bundled-font title and music in Safari 27.2, from a local server and from a file, as MP4 and WebM. It opens tabs in Safari.
+
+### Known limitations
+
+* Safari WebM colors differ by up to 12 of 255 levels. MP4 is within 2.
+* In Safari opened as a file, exports estimated above 8 MB were not tested. Layers and playback smoothness were not measured in Safari.
+* The picker needs an internet connection. Attributions in the collection are not checked, and it has no Bengali quotes.
+
 ### Next milestone
 
-1. Bundled fonts, loaded before preview and export, if titles must look the same on every computer.
-2. The untested Safari cases above.
+Phase 3 in CLAUDE_HANDOFF.md, one feature at a time.
 
 Later phases continue in the order given in CLAUDE_HANDOFF.md. Phase 8 cloud work requires an explicit request.

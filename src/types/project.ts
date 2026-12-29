@@ -131,7 +131,7 @@ const header = {
 const oldAssets = z.array(oldAssetSchema).max(2000)
 const schema = z
   .strictObject({
-    schemaVersion: z.literal(5),
+    schemaVersion: z.literal(6),
     ...header,
     assets: z.array(assetSchema).max(2000),
     sequence: z.strictObject({
@@ -319,7 +319,9 @@ function upgrade4(value: unknown) {
   )
   return { ...old, schemaVersion: 5, sequence: { ...old.sequence, tracks } }
 }
-export const schemaVersion = 5
+// Schema 6 added the bundled title fonts. Older versions cannot read a title that uses one.
+const upgrade5 = (value: unknown) => ({ ...z.looseObject({}).parse(value), schemaVersion: 6 })
+export const schemaVersion = 6
 export const versionOf = (value: unknown) => z.object({ schemaVersion: z.int() }).parse(value).schemaVersion
 export function readProject(value: unknown): Project {
   const version = versionOf(value)
@@ -330,6 +332,7 @@ export function readProject(value: unknown): Project {
   if (version < 3) current = upgrade2(current)
   if (version < 4) current = upgrade3(current)
   if (version < 5) current = upgrade4(current)
+  if (version < 6) current = upgrade5(current)
   return schema.parse(current)
 }
 export const uid = () => crypto.randomUUID()

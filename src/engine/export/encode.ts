@@ -10,13 +10,14 @@ import {
   StreamTarget,
   WebMOutputFormat,
 } from 'mediabunny'
-import { openInput } from '../decoder/input'
+import { openInput, type ReadBytes } from '../decoder/input'
 import { mix, sampleAt, spanAudio, type Part } from '../audio/render'
 import { RATE } from '../audio/rate'
 import { levelAt } from '../audio/fade'
 import { compose, type Drawable } from '../renderer/compose'
 import { US, compile, frameUs, sampleTime, type MediaSpan, type SourceSpan, type Timeline } from '../timeline'
 import { audioBitrate, type Job } from './options'
+import { relayFor } from './relay'
 
 const memoryLimit = 192 * 1024 * 1024
 async function destination(temp: string, estimate: number) {
@@ -47,14 +48,15 @@ async function destination(temp: string, estimate: number) {
     )
     return { target, read: () => handle.getFile() }
   }
+  // Kept as bytes, because Safari cannot reopen a worker's own Blob when the editor was opened as a file.
   const target = new BufferTarget()
   target.on('write', ({ end }) => {
     if (end > memoryLimit)
       throw Error('Memory export limit reached. Use a shorter sequence or enable local file storage.')
   })
-  return { target, read: () => new Blob([target.buffer!]) }
+  return { target, read: () => target.buffer! }
 }
-async function validate(file: Blob, job: Job, total: number) {
+async function validate(file: Blob | ArrayBuffer, job: Job, total: number) {
   const input = openInput(file)
   try {
     const video = await input.getPrimaryVideoTrack(),
@@ -79,13 +81,14 @@ async function validate(file: Blob, job: Job, total: number) {
     input.dispose()
   }
 }
+type OpenAsset = (id: string) => ReturnType<typeof openInput>
 function* sourceTimes(span: Omit<MediaSpan, 'kind'>, frame: number, fps: number) {
   for (let i = frame; frameUs(i, fps) < span.to; i++)
     yield sampleTime(span.clip.inUs + frameUs(i, fps) - span.start, span.sourceOut, span.asset.firstUs)
 }
 // Frames of one clip on consecutive output frames. The pool of two canvases bounds decoded memory.
-async function* spanFrames(span: Omit<MediaSpan, 'kind'>, file: File, frame: number, fps: number) {
-  const input = openInput(file)
+async function* spanFrames(span: Omit<MediaSpan, 'kind'>, open: OpenAsset, frame: number, fps: number) {
+  const input = open(span.asset.id)
   try {
     const track = await input.getPrimaryVideoTrack()
     if (!track) throw Error('Video unavailable in ' + span.asset.name)
@@ -98,7 +101,7 @@ async function* spanFrames(span: Omit<MediaSpan, 'kind'>, file: File, frame: num
     input.dispose()
   }
 }
-function audioParts(timeline: Timeline, files: Job['files']): Part[] {
+function audioParts(timeline: Timeline, open: OpenAsset): Part[] {
   return timeline.sources.flatMap((lane) =>
     !lane.audible || !lane.track.gain
       ? []
@@ -110,7 +113,7 @@ function audioParts(timeline: Timeline, files: Job['files']): Part[] {
             gain: lane.track.gain,
             envelope: (offset: number) => levelAt(span, span.from + (offset * US) / RATE),
             open: async function* () {
-              const input = openInput(files[span.asset.id]!)
+              const input = open(span.asset.id)
               try {
                 yield* spanAudio(span, await input.getPrimaryAudioTrack())
               } finally {
@@ -124,6 +127,8 @@ export async function encode(job: Job, progress: (fraction: number) => void) {
   const { project, files, format, sound, bitrate } = job
   const { width, height, fps } = project.canvas
   const timeline = compile(project)
+  const relay = await relayFor(files, job.reader)
+  const openAsset: OpenAsset = (id) => openInput(files[id]!, relay?.(id) satisfies ReadBytes | undefined)
   if (!timeline.total) throw Error('Add a clip before exporting.')
   const surface = new OffscreenCanvas(width, height),
     ctx = surface.getContext('2d', { alpha: false })
@@ -137,13 +142,19 @@ export async function encode(job: Job, progress: (fraction: number) => void) {
     codec: format.video,
     quality: new Quality({ bitrate }),
     keyFrameInterval: 2,
+    // Safari writes limited range pixels but describes them as full range, which players show washed out.
+    onEncodedPacket: (_, meta) => {
+      const config = meta?.decoderConfig
+      if (format.video === 'avc' && config?.colorSpace?.fullRange)
+        config.colorSpace = { ...config.colorSpace, fullRange: false }
+    },
   })
   const audio = sound
     ? new AudioSampleSource({ codec: format.audio, quality: new Quality({ bitrate: audioBitrate }) })
     : null
   output.addVideoTrack(video, { frameRate: fps })
   if (audio) output.addAudioTrack(audio)
-  const samples = audio ? mix(audioParts(timeline, files), sampleAt(timeline.total)) : null
+  const samples = audio ? mix(audioParts(timeline, openAsset), sampleAt(timeline.total)) : null
   const open = new Map<string, { span: Omit<MediaSpan, 'kind'>; frames: ReturnType<typeof spanFrames> }>()
   let stage = 'Initializing encoders'
   let audioTime = 0,
@@ -173,7 +184,7 @@ export async function encode(job: Job, progress: (fraction: number) => void) {
     stage = 'Decoding ' + asset.name
     let source = open.get(clip.id)
     if (!source) {
-      source = { span, frames: spanFrames(span, files[asset.id]!, frame, fps) }
+      source = { span, frames: spanFrames(span, openAsset, frame, fps) }
       open.set(clip.id, source)
     }
     const next = await source.frames.next()

@@ -24,6 +24,10 @@ Move the playhead and press **T**, or click **Title** in the timeline toolbar. T
 
 Import an audio file like a video. Click it to add it at the playhead, or drag it to an audio track. Drag its edges to trim. Select it to set fades in the inspector. With nothing selected, the inspector sets the gain of each track. The note button above the track names adds another audio track, so music and voice can overlap.
 
+### Quotes
+
+Click the quote marks in the timeline toolbar, search by word, author or topic, and click a quote to add it as a title. This needs an internet connection. Edit the text, font and position in the inspector. For Bengali text, choose the font **Hind Siliguri**.
+
 ### Cross-dissolve
 
 Select a clip that touches another clip on its track and click the overlapping circles in the timeline toolbar. The clips blend for one second, and so does their sound. Change the length under **Transition in** in the inspector, or set it to 0 to remove it. If a clip has no unused footage at the cut, it is shortened to make room.
@@ -56,7 +60,7 @@ Run commands from this directory. The static site build is **npm run build:web**
 | `npm run typecheck` | Strict TypeScript |
 | `npm run lint` | Oxlint |
 | `npm test` | Timeline, tracks, migration, history, mixer and layout unit tests |
-| `npm run test:e2e` | Eight Playwright suites in installed Chrome (single track, layers, titles, audio, dissolve, storage, migration, gaps) with independently decoded exports. Run a full build first |
+| `npm run test:e2e` | Nine Playwright suites in installed Chrome (single track, layers, titles, audio, dissolve, storage, quotes, migration, gaps) with independently decoded exports. Run a full build first |
 | `npm run test:browser-page` | Generate an isolated test page in .test-results after a full build |
 | `npm run test:outputs` | Compare the saved verification files with the programmatically generated source |
 

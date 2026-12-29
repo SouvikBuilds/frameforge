@@ -467,10 +467,19 @@ function TitlePanel({ span, canvas, locked }: TitleProps) {
             value={title.font}
             onChange={(e) => set({ font: e.target.value as FontId })}
           >
-            {fontIds.map((font) => (
-              <option key={font} value={font}>
-                {fonts[font].name}
-              </option>
+            {[true, false].map((bundled) => (
+              <optgroup
+                key={String(bundled)}
+                label={bundled ? 'Same on every computer' : 'From this computer'}
+              >
+                {fontIds
+                  .filter((font) => fonts[font].bundled === bundled)
+                  .map((font) => (
+                    <option key={font} value={font}>
+                      {fonts[font].name}
+                    </option>
+                  ))}
+              </optgroup>
             ))}
           </select>
         </div>

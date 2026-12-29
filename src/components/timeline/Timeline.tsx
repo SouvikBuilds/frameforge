@@ -23,6 +23,7 @@ import {
   Lock,
   LockOpen,
   Plus,
+  Quote,
   Type,
   X,
 } from 'lucide-react'
@@ -81,8 +82,8 @@ function savedSnap() {
   }
 }
 type Drag = { id: string; trackId: string; start: number }
-type Zoom = { zoom: number; setZoom: (value: number) => void }
-export function Timeline({ zoom, setZoom }: Zoom) {
+type Zoom = { zoom: number; setZoom: (value: number) => void; openQuotes: () => void }
+export function Timeline({ zoom, setZoom, openQuotes }: Zoom) {
   const p = useEditor((s) => s.history.project),
     t = useEditor((s) => s.timeline)
   const selected = useEditor((s) => s.selected),
@@ -243,9 +244,12 @@ export function Timeline({ zoom, setZoom }: Zoom) {
           Timeline
         </h2>
         <div className="divider" />
-        <Button variant="subtle" size="sm" title="Add title at playhead (T)" onClick={addTitle}>
+        <Button variant="subtle" size="sm" title="Add title at playhead (T)" onClick={() => addTitle()}>
           <Type />
           Title
+        </Button>
+        <Button title="Add a quote" onClick={openQuotes}>
+          <Quote />
         </Button>
         <CutButton />
         <Button title="Duplicate clip" disabled={fixed} onClick={duplicate}>

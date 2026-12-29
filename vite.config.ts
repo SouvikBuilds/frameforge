@@ -15,6 +15,8 @@ export default defineConfig(({ mode }) => {
     build: {
       target: 'es2022',
       cssCodeSplit: false,
+      // The single file carries its fonts.
+      assetsInlineLimit: standalone ? 1_000_000 : undefined,
       outDir: standalone ? '.standalone' : 'dist',
       rolldownOptions: { output: { codeSplitting: !standalone } },
     },

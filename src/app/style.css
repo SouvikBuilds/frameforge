@@ -1370,3 +1370,32 @@ summary {
     transition: none !important;
   }
 }
+
+.quote-filter > input {
+  flex: 1;
+  min-width: 0;
+}
+.quotes {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  height: 46vh;
+  overflow-y: auto;
+}
+.quotes > button {
+  flex-shrink: 0;
+  text-align: left;
+  font-size: 13px;
+  line-height: 1.5;
+}
+.quotes > button:not([class]) {
+  padding: 9px 11px;
+  border: 1px solid #3a3e46;
+  border-radius: 6px;
+}
+.quotes > button:not([class]):is(:hover, :focus-visible) {
+  background: #ffffff12;
+}
+.quotes small {
+  display: block;
+}
