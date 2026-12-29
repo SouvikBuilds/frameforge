@@ -4,23 +4,33 @@ import { fontIds } from '../config/fonts'
 const id = z.uuid()
 const time = z.int().min(0).max(86_400_000_000)
 const label = z.string().trim().min(1).max(255)
-const assetSchema = z.strictObject({
+const audioInfo = z.strictObject({
+  codec: label,
+  channels: z.int().min(1).max(2),
+  rate: z.int().positive().max(192000),
+})
+const fileHeader = {
   id,
   name: label,
   mime: z.string().max(128),
   size: z.int().positive(),
   modified: z.int().nonnegative(),
-  width: z.int().positive().max(16384),
-  height: z.int().positive().max(16384),
   duration: time.positive(),
   firstUs: z.int(),
+  storageId: id,
+}
+const pictureInfo = {
+  width: z.int().positive().max(16384),
+  height: z.int().positive().max(16384),
   fps: z.number().nonnegative().max(1000),
   codec: label,
-  audio: z
-    .strictObject({ codec: label, channels: z.int().min(1).max(2), rate: z.int().positive().max(192000) })
-    .nullable(),
-  storageId: id,
-})
+  audio: audioInfo.nullable(),
+}
+const videoAssetSchema = z.strictObject({ kind: z.literal('video'), ...fileHeader, ...pictureInfo })
+const audioAssetSchema = z.strictObject({ kind: z.literal('audio'), ...fileHeader, audio: audioInfo })
+const assetSchema = z.discriminatedUnion('kind', [videoAssetSchema, audioAssetSchema])
+// Before schema 4 every asset was a video and had no kind.
+const oldAssetSchema = z.strictObject({ ...fileHeader, ...pictureInfo })
 // Offsets and crops are fractions of the canvas and source, so they survive a change of resolution.
 const fraction = z.number().min(0).max(1)
 const visualSchema = z
@@ -75,7 +85,27 @@ const titleTrackSchema = z.strictObject({
   type: z.literal('title'),
   clips: z.array(titleClipSchema),
 })
-const trackSchema = z.discriminatedUnion('type', [videoTrackSchema, titleTrackSchema])
+const fade = z.int().min(0).max(600_000_000)
+const audioClipSchema = z.strictObject({
+  id,
+  assetId: id,
+  startUs: time,
+  inUs: time,
+  outUs: time,
+  fadeInUs: fade,
+  fadeOutUs: fade,
+})
+const audioTrackSchema = z.strictObject({
+  id,
+  name: label,
+  type: z.literal('audio'),
+  locked: z.boolean(),
+  muted: z.boolean(),
+  solo: z.boolean(),
+  gain: z.number().min(0).max(2),
+  clips: z.array(audioClipSchema),
+})
+const trackSchema = z.discriminatedUnion('type', [videoTrackSchema, titleTrackSchema, audioTrackSchema])
 /** Limit for each track type. */
 export const maxTracks = 8
 const maxTime = 86_400_000_000
@@ -90,20 +120,21 @@ const header = {
     fps: z.int().min(1).max(60),
     background: z.literal('#000000'),
   }),
-  assets: z.array(assetSchema).max(2000),
 }
+const oldAssets = z.array(oldAssetSchema).max(2000)
 const schema = z
   .strictObject({
-    schemaVersion: z.literal(3),
+    schemaVersion: z.literal(4),
     ...header,
+    assets: z.array(assetSchema).max(2000),
     sequence: z.strictObject({
       id,
       name: label,
-      // Ordered from the bottom layer to the top layer.
+      // Audio tracks first, then picture layers from bottom to top.
       tracks: z
         .array(trackSchema)
         .min(1)
-        .max(2 * maxTracks),
+        .max(3 * maxTracks),
     }),
   })
   .superRefine((p, ctx) => {
@@ -118,7 +149,7 @@ const schema = z
     )
       fail('Duplicate asset, track or clip ID')
     if (clips.length > 20000) fail('Too many clips')
-    for (const type of ['video', 'title'])
+    for (const type of ['video', 'title', 'audio'])
       if (tracks.filter((t) => t.type === type).length > maxTracks) fail('Too many tracks')
     if (!tracks.some((t) => t.type === 'video')) fail('A sequence needs a video track')
     for (const track of tracks) {
@@ -126,7 +157,8 @@ const schema = z
       for (const c of track.clips) {
         if ('assetId' in c) {
           const asset = assets.get(c.assetId)
-          if (!asset || c.inUs >= c.outUs || c.outUs > asset.duration) fail('Invalid clip source range')
+          if (!asset || c.inUs >= c.outUs || c.outUs > asset.duration || asset.kind !== track.type)
+            fail('Invalid clip source range')
         }
         if (c.startUs < end) fail('Clips on one track must be ordered and cannot overlap')
         end = c.startUs + ('assetId' in c ? c.outUs - c.inUs : c.durationUs)
@@ -140,9 +172,13 @@ export type TitleClip = z.infer<typeof titleClipSchema>
 export type Title = z.infer<typeof titleSchema>
 export type VideoTrack = z.infer<typeof videoTrackSchema>
 export type TitleTrack = z.infer<typeof titleTrackSchema>
-export type Track = VideoTrack | TitleTrack
+export type AudioTrack = z.infer<typeof audioTrackSchema>
+export type AudioClip = z.infer<typeof audioClipSchema>
+export type Track = VideoTrack | TitleTrack | AudioTrack
 export type Visual = z.infer<typeof visualSchema>
 export type Asset = z.infer<typeof assetSchema>
+export type VideoAsset = z.infer<typeof videoAssetSchema>
+export type AudioAsset = z.infer<typeof audioAssetSchema>
 
 export const newVisual = (): Visual => ({
   fit: 'fit',
@@ -174,6 +210,16 @@ export const newTitleTrack = (name: string): TitleTrack => ({
   locked: false,
   clips: [],
 })
+export const newAudioTrack = (name: string): AudioTrack => ({
+  id: uid(),
+  type: 'audio',
+  name,
+  locked: false,
+  muted: false,
+  solo: false,
+  gain: 1,
+  clips: [],
+})
 export const newTrack = (name: string): VideoTrack => ({
   id: uid(),
   type: 'video',
@@ -190,6 +236,7 @@ export const newTrack = (name: string): VideoTrack => ({
 const schema1 = z.strictObject({
   schemaVersion: z.literal(1),
   ...header,
+  assets: oldAssets,
   sequence: z.strictObject({
     id,
     name: label,
@@ -240,7 +287,20 @@ function upgrade2(value: unknown) {
     .parse(value)
   return { ...old, schemaVersion: 3 }
 }
-export const schemaVersion = 3
+// Schema 4 added audio files and audio tracks.
+function upgrade3(value: unknown) {
+  const old = z
+    .object({
+      assets: oldAssets,
+      sequence: z
+        .object({ tracks: z.array(z.discriminatedUnion('type', [videoTrackSchema, titleTrackSchema])) })
+        .loose(),
+    })
+    .loose()
+    .parse(value)
+  return { ...old, schemaVersion: 4, assets: old.assets.map((a) => ({ kind: 'video', ...a })) }
+}
+export const schemaVersion = 4
 export const versionOf = (value: unknown) => z.object({ schemaVersion: z.int() }).parse(value).schemaVersion
 export function readProject(value: unknown): Project {
   const version = versionOf(value)
@@ -249,6 +309,7 @@ export function readProject(value: unknown): Project {
   if (version < 1) current = upgrade0(current)
   if (version < 2) current = upgrade1(current)
   if (version < 3) current = upgrade2(current)
+  if (version < 4) current = upgrade3(current)
   return schema.parse(current)
 }
 export const uid = () => crypto.randomUUID()

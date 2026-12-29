@@ -75,7 +75,7 @@ try {
 
   await page.goto(editorUrl)
   await idle()
-  await page.getByLabel('Import video files').setInputFiles(fixture)
+  await page.getByLabel('Import media files').setInputFiles(fixture)
   await byName('Add to timeline · fixture.mp4').click()
 
   // Top, 0.5 s to 2.5 s.

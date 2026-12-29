@@ -23,6 +23,7 @@ import { edit, history, travel } from '../engine/history'
 function source(p: Project, seconds: number, audio = true) {
   const id = uid()
   p.assets.push({
+    kind: 'video',
     id,
     storageId: uid(),
     name: seconds + '.mp4',

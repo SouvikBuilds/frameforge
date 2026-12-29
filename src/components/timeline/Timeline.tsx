@@ -12,6 +12,7 @@ import {
   ChevronFirst,
   ChevronLast,
   Layers3,
+  Music,
   Film as ClipIcon,
   ArrowDownToLine,
   Eye,
@@ -35,7 +36,7 @@ import {
   select,
   splitTarget,
   trimEdge,
-  trimTitleEdge,
+  trimFree,
   useEditor,
 } from '../../stores/editor'
 import {
@@ -55,6 +56,7 @@ import {
 } from '../../engine/timeline'
 import { maxTracks } from '../../types/project'
 import { player } from '../../engine/playback/player'
+import { Waveform } from './Waveform'
 import { media } from '../../engine/media/library'
 import { drop } from '../media/Library'
 import { useClock } from '../../hooks/useClock'
@@ -83,6 +85,11 @@ export function Timeline({ zoom, setZoom }: Zoom) {
   const dragged = drag && t.spans.find((s) => s.clip.id === drag.id)
   // The top layer is listed first.
   const lanes = [...t.lanes].reverse()
+  function numberOf(lane: Lane) {
+    const same = t.lanes.filter((l) => l.type === lane.type)
+    // Audio tracks grow downwards, so the first one is last in the list.
+    return lane.type === 'audio' ? same.length - same.indexOf(lane) : same.indexOf(lane) + 1
+  }
   useLayoutEffect(() => {
     const el = scroller.current!
     const update = () => setView({ left: el.scrollLeft, top: el.scrollTop, width: el.clientWidth })
@@ -196,12 +203,12 @@ export function Timeline({ zoom, setZoom }: Zoom) {
         const trackId = trackAt(e.clientX, e.clientY)
         const inner = scroller.current!.firstElementChild!.getBoundingClientRect()
         const time = ((e.clientX - inner.left) / pps) * US
-        const target = t.videos.find((l) => l.track.id === trackId)
+        const target = t.lanes.find((l) => l.track.id === trackId)
         const edges = target?.spans.map((s) => s.end) ?? []
         const at = time + snap([time], [0, ...edges], (snapPixels / pps) * US)
         const framed = at === time ? frameUs(Math.round((time * fps) / US), fps) : at
-        // Media dropped on a title track goes to a video track at the same time.
-        drop(e, p.assets, trackId ? { trackId: target && trackId, at: framed } : {})
+        // Media dropped on another type of track goes to a matching track at the same time.
+        drop(e, p.assets, trackId ? { trackId, at: framed } : {})
       }}
       onDragOver={(e) => {
         e.preventDefault()
@@ -272,10 +279,17 @@ export function Timeline({ zoom, setZoom }: Zoom) {
             </Button>
             <Button
               title="Add title track"
-              disabled={lanes.length - t.videos.length >= maxTracks}
+              disabled={t.lanes.filter((l) => l.type === 'title').length >= maxTracks}
               onClick={() => change((d) => addTrack(d, 'title'))}
             >
               <Type />
+            </Button>
+            <Button
+              title="Add audio track"
+              disabled={t.lanes.filter((l) => l.type === 'audio').length >= maxTracks}
+              onClick={() => change((d) => addTrack(d, 'audio'))}
+            >
+              <Music />
             </Button>
           </div>
           <div className="track-titles">
@@ -284,7 +298,7 @@ export function Timeline({ zoom, setZoom }: Zoom) {
                 <TrackHead
                   key={l.track.id}
                   lane={l}
-                  number={t.lanes.filter((o) => o.type === l.type).indexOf(l) + 1}
+                  number={numberOf(l)}
                   only={l.type === 'video' && t.videos.length < 2}
                 />
               ))}
@@ -309,7 +323,7 @@ export function Timeline({ zoom, setZoom }: Zoom) {
                 )
               })}
             </div>
-            {lanes.map((l, row) => {
+            {lanes.map((l) => {
               const all: Span[] = l.spans
               const spans = all
                 .slice(l.locate(from), l.locate(until) + 1)
@@ -321,10 +335,12 @@ export function Timeline({ zoom, setZoom }: Zoom) {
                   key={l.track.id}
                   data-track={l.track.id}
                   className={
-                    'lane ' + (l.track.visible ? '' : 'hidden-track ') + (l.track.locked ? 'locked' : '')
+                    'lane ' +
+                    ('visible' in l.track && !l.track.visible ? 'hidden-track ' : '') +
+                    (l.track.locked ? 'locked' : '')
                   }
                 >
-                  {!l.spans.length && !t.videos.some((v) => v.spans.length) && row === lanes.length - 1 && (
+                  {l === t.videos[0] && !t.videos.some((v) => v.spans.length) && (
                     <div className="empty-lane">
                       <ArrowDownToLine />
                       Drop a video here to start editing
@@ -377,7 +393,7 @@ function TrackHead({ lane, number, only }: { lane: Lane; number: number; only: b
     <div className="track-title" data-type={lane.type}>
       <div className="row">
         <span className="badge">
-          {lane.type === 'video' ? 'V' : 'T'}
+          {lane.type === 'video' ? 'V' : lane.type === 'audio' ? 'A' : 'T'}
           {number}
         </span>
         <span className="grow truncate">{track.name}</span>
@@ -392,14 +408,16 @@ function TrackHead({ lane, number, only }: { lane: Lane; number: number; only: b
         )}
       </div>
       <div className="row track-tools">
-        <Button
-          aria-pressed={!track.visible}
-          title={(track.visible ? 'Hide ' : 'Show ') + track.name}
-          onClick={() => set({ visible: !track.visible })}
-        >
-          {track.visible ? <Eye /> : <EyeOff />}
-        </Button>
-        {track.type === 'video' && (
+        {'visible' in track && (
+          <Button
+            aria-pressed={!track.visible}
+            title={(track.visible ? 'Hide ' : 'Show ') + track.name}
+            onClick={() => set({ visible: !track.visible })}
+          >
+            {track.visible ? <Eye /> : <EyeOff />}
+          </Button>
+        )}
+        {track.type !== 'title' && (
           <>
             <Button
               aria-pressed={track.muted}
@@ -462,6 +480,8 @@ type Edge = 'start' | 'end'
 function ClipBlock({ span, before, after, pps, active, locked, fps }: BlockProps) {
   const { clip, start, end } = span,
     title = span.kind === 'title',
+    // Titles and audio keep their place when an edge moves. Video clips ripple.
+    free = span.kind !== 'media',
     entry = title ? undefined : media(span.asset),
     name = title ? span.clip.title.text.trim().replace(/\s+/g, ' ') || 'Empty title' : span.asset.name
   const [drag, dragTo] = useState<{ edge: Edge; delta: number } | null>(null)
@@ -474,18 +494,20 @@ function ClipBlock({ span, before, after, pps, active, locked, fps }: BlockProps
     el.setPointerCapture(e.pointerId)
     let delta = 0
     const room = end - start - Math.min(frameUs(1, fps), end - start)
-    // A title stops at its neighbours. A video clip stops at the ends of its source.
+    // Free clips stop at their neighbours. Media also stops at the ends of its source.
+    const head = title ? Infinity : span.clip.inUs,
+      tail = title ? Infinity : span.asset.duration - span.clip.outUs
     const [min, max] =
       edge === 'start'
-        ? [title ? before - start : -span.clip.inUs, room]
-        : [-room, title ? after - end : span.asset.duration - span.clip.outUs]
+        ? [Math.max(-head, free ? before - start : -Infinity), room]
+        : [-room, Math.min(tail, free ? after - end : Infinity)]
     el.onpointermove = (ev) => {
       delta = clamp(frameUs(Math.round(((ev.clientX - x) / pps) * fps), fps), min, max)
       dragTo({ edge, delta })
     }
     el.onpointerup = () => {
-      if (delta && title) trimTitleEdge(edge, (edge === 'start' ? start : end) + delta)
-      else if (delta && !title) {
+      if (delta && free) trimFree(edge, (edge === 'start' ? start : end) + delta)
+      else if (delta && span.kind === 'media') {
         const side = edge === 'start' ? 'inUs' : 'outUs'
         trimEdge(side, span.clip[side] + delta)
       }
@@ -504,7 +526,7 @@ function ClipBlock({ span, before, after, pps, active, locked, fps }: BlockProps
       className={
         'clip ' +
         (active ? 'active ' : '') +
-        (title ? 'title-clip ' : '') +
+        (title ? 'title-clip ' : span.kind === 'audio' ? 'audio-clip ' : '') +
         (!title && !entry ? 'missing' : '')
       }
       data-clip={clip.id}
@@ -521,11 +543,14 @@ function ClipBlock({ span, before, after, pps, active, locked, fps }: BlockProps
       style={{ left: (from * pps) / US, width: Math.max(2, ((to - from) * pps) / US) }}
     >
       <div className="clip-label">
-        {title ? <Type /> : <ClipIcon />}
+        {title ? <Type /> : span.kind === 'audio' ? <Music /> : <ClipIcon />}
         <span className="truncate">{name}</span>
         {drag && <span>{frameAt(to - from, fps)}f</span>}
       </div>
-      {!title && (
+      {span.kind === 'audio' && entry?.peaks && (
+        <Waveform peaks={entry.peaks} span={span} width={((end - start) * pps) / US} />
+      )}
+      {span.kind === 'media' && (
         <div
           className="strip"
           style={entry?.poster ? { backgroundImage: 'url(' + entry.poster + ')' } : {}}

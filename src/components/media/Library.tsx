@@ -10,6 +10,7 @@ import {
   HardDrive,
   Link2,
   Film,
+  Music,
 } from 'lucide-react'
 import { Button } from '../ui/button'
 import { media } from '../../engine/media/library'
@@ -66,12 +67,12 @@ export function Library() {
         </Button>
       </header>
       <input
-        aria-label="Import video files"
+        aria-label="Import media files"
         hidden
         type="file"
         ref={input}
         multiple
-        accept="video/mp4,video/webm,video/quicktime,.mov,.mp4,.webm,.m4v"
+        accept="video/mp4,video/webm,video/quicktime,.mov,.mp4,.webm,.m4v,audio/*,.mp3,.wav,.m4a,.aac,.ogg,.flac"
         onChange={(e) => {
           void importFiles([...(e.target.files ?? [])], undefined, relink.current)
           e.target.value = ''
@@ -105,11 +106,11 @@ export function Library() {
                 <Upload />
               </i>
             </span>
-            <strong>Drop videos here</strong>
+            <strong>Drop videos or music here</strong>
             <span>
               or <b>browse files</b> to import
             </span>
-            <small>MP4 &nbsp;·&nbsp; MOV &nbsp;·&nbsp; WebM</small>
+            <small>MP4 · MOV · WebM · MP3 · WAV · M4A</small>
           </button>
         ) : assets.length === 0 ? (
           <p className="hint">No matching files</p>
@@ -128,7 +129,13 @@ export function Library() {
                   onClick={() => (entry ? addClip(a) : choose(a))}
                 >
                   <span className="poster">
-                    {entry?.poster ? <img src={entry.poster} alt="" /> : <FileVideo2 />}
+                    {entry?.poster ? (
+                      <img src={entry.poster} alt="" />
+                    ) : a.kind === 'audio' ? (
+                      <Music />
+                    ) : (
+                      <FileVideo2 />
+                    )}
                     <small>{timecode(a.duration, project.canvas.fps).slice(3)}</small>
                   </span>
                   <span className="asset-name truncate">{a.name}</span>

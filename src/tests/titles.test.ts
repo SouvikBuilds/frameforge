@@ -11,7 +11,7 @@ import {
   setTitle,
   setTrack,
   split,
-  trimTitle,
+  moveEdge,
   US,
 } from '../engine/timeline'
 import { edit, history, travel } from '../engine/history'
@@ -47,14 +47,14 @@ describe('title clips', () => {
   })
   it('trims against neighbours and never shifts another title', () => {
     const { p, a, b } = pair()
-    trimTitle(p, a, 'end', 9 * US)
-    trimTitle(p, b, 'end', 8 * US)
+    moveEdge(p, a, 'end', 9 * US)
+    moveEdge(p, b, 'end', 8 * US)
     expect(spans(p)).toEqual([
       [0, 6],
       [6, 8],
     ])
-    trimTitle(p, a, 'end', 0)
-    trimTitle(p, b, 'start', US)
+    moveEdge(p, a, 'end', 0)
+    moveEdge(p, b, 'start', US)
     expect(spans(p)[1]).toEqual([1, 8])
     expect(compile(p).lanes[1]!.spans[0]!.end).toBe(33333)
     remove(p, a)
@@ -87,7 +87,7 @@ describe('title clips', () => {
     setTrack(p, track, { locked: true })
     const before = structuredClone(p)
     setTitle(p, a, { text: 'no' })
-    trimTitle(p, a, 'end', US)
+    moveEdge(p, a, 'end', US)
     relocate(p, a, track, 20 * US)
     split(p, a, US)
     expect(p).toEqual(before)

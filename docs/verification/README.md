@@ -49,3 +49,11 @@ Same browser, date and commands. The project has the Phase 1 fixture and three t
 [titles.mp4](titles.mp4) and [titles.webm](titles.webm) were decoded and compared with an export of the same project with its titles hidden. Every frame was checked for the presence or absence of the expected text, except frames where a title is fading or sliding. Alignment, the slide, the fade and the unchanged 500 Hz tone were also checked.
 
 Preview text was compared with the MP4 at ten frames, before and after a reload. Its edges agreed within two pixels, and shifting it by one pixel in any direction made the match worse. The letters are not pixel-identical, because compression softens them in the file. Playback ran through a title that continued after the end of the video.
+
+# Phase 2 verification · Audio tracks
+
+Same browser, date and commands. A video with a 500 Hz tone, a stereo MP3 at 48 kHz (1500 Hz left, 2000 Hz right) with one-second fades at 50 percent track gain, and a mono 44.1 kHz WAV (800 Hz) from 1 s to 2.5 s on a second audio track.
+
+[audio.mp4](audio.mp4) and [audio.webm](audio.webm) were decoded. Each tone had its expected level and channel, the fades were at half level at their midpoints, and the voice started and ended within 30 ms of its edges. A separate export with the voice soloed had no other sound.
+
+The sound reaching the speakers was measured during preview playback. The voice was heard only inside its clip, at the level of the video sound, and the music was 12 dB lower. That is the expected value, because of its gain and because the meter averages both channels. Waveforms were present after a reload.

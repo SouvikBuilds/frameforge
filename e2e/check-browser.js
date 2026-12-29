@@ -40,7 +40,7 @@ async function verify() {
     await wait(() => !find('.busy'), 'project')
     const dt = new DataTransfer()
     dt.items.add(new File([fixtureBytes], 'fixture.mp4', { type: 'video/mp4' }))
-    const input = find('input[aria-label="Import video files"]')
+    const input = find('input[aria-label="Import media files"]')
     input.files = dt.files
     input.dispatchEvent(new Event('change', { bubbles: true }))
     await click('Add to timeline · fixture.mp4')

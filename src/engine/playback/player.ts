@@ -6,25 +6,26 @@ import {
   frameUs,
   sampleTime,
   US,
-  type MediaLayer,
-  type MediaSpan,
+  type SourceLayer,
+  type SourceSpan,
 } from '../timeline'
+import { fadeGain } from '../audio/fade'
 import { media } from '../media/library'
 import { newProject, type Project } from '../../types/project'
 
 type Clock = { time: number; playing: boolean; loop: boolean; speed: number }
-/** One media element per track. Sources on different tracks can be on screen together. */
+/** One media element per video or audio track, so sources on different tracks can play together. */
 type Slot = {
   video: HTMLVideoElement
   url: string
   storageId: string
-  span: MediaSpan | null
+  span: SourceSpan | null
   cued: string
   output?: { source: MediaElementAudioSourceNode; gain: GainNode }
 }
 const cueAhead = 1.5 * US
-const position = (at: MediaLayer) => sampleTime(at.sourceUs, at.clip.outUs, Math.max(0, at.asset.firstUs))
-const timeOf = (span: MediaSpan, v: HTMLVideoElement) =>
+const position = (at: SourceLayer) => sampleTime(at.sourceUs, at.clip.outUs, Math.max(0, at.asset.firstUs))
+const timeOf = (span: SourceSpan, v: HTMLVideoElement) =>
   span.start + Math.round(v.currentTime * US) - Math.max(0, span.asset.firstUs) - span.clip.inUs
 
 export class Player {
@@ -82,7 +83,7 @@ export class Player {
   }
   /** Routes every element through its track gain and applies mute and solo. */
   private connect() {
-    for (const { track, audible } of this.timeline.videos) {
+    for (const { track, audible } of this.timeline.sources) {
       const slot = this.slots.get(track.id)
       if (!slot) continue
       if (this.audio && !slot.output) {
@@ -92,7 +93,24 @@ export class Player {
         slot.output = { source, gain }
       }
       slot.video.muted = !audible
-      if (slot.output) slot.output.gain.gain.value = track.gain
+    }
+    this.level(this.clock.time)
+  }
+  /** Applies track gain and clip fades at t. The short ramp avoids audible steps between frames. */
+  private level(t: number) {
+    if (!this.audio) return
+    for (const { track, type } of this.timeline.sources) {
+      const slot = this.slots.get(track.id)
+      if (!slot?.output) continue
+      const { span } = slot
+      // An idle audio track rests at zero, so a clip that fades in does not start with a click.
+      const fade =
+        span?.kind === 'audio'
+          ? fadeGain(t - span.start, span.end - span.start, span.clip)
+          : type === 'audio'
+            ? 0
+            : 1
+      slot.output.gain.gain.setTargetAtTime(track.gain * fade, this.audio.currentTime, 0.008)
     }
   }
   attach(canvas: HTMLCanvasElement) {
@@ -143,12 +161,12 @@ export class Player {
   }
   /** Clips that must play at t: visible picture, or sound from a hidden track. */
   private needed(t: number) {
-    return this.timeline.videos.flatMap((lane) => {
+    return this.timeline.sources.flatMap((lane): SourceLayer[] => {
       const at = lane.evaluate(t)
-      return at && (lane.visible || (lane.audible && at.asset.audio)) ? at : []
+      return at && (lane.visible || (lane.audible && at.asset.audio)) ? [at] : []
     })
   }
-  private prepare(slot: Slot, at: MediaLayer, file: File, done: () => void, fail: () => void) {
+  private prepare(slot: Slot, at: SourceLayer, file: File, done: () => void, fail: () => void) {
     const v = slot.video
     const changed = slot.storageId !== at.asset.storageId
     if (changed) {
@@ -184,7 +202,7 @@ export class Player {
         return [{ title, localUs: layer.localUs, durationUs }]
       }
       const slot = this.slots.get(lane.track.id)
-      return slot?.span ? [{ image: slot.video, visual: slot.span.clip.visual }] : []
+      return slot?.span?.kind === 'media' ? [{ image: slot.video, visual: slot.span.clip.visual }] : []
     })
     compose(this.ctx, layers, this.project.canvas)
   }
@@ -214,6 +232,7 @@ export class Player {
     const start = () => {
       this.draw(t)
       if (!this.clock.playing) return
+      this.level(t)
       const active = [...this.slots.values()].filter((s) => s.span)
       void Promise.all(
         active.map(({ video }) => {
@@ -245,7 +264,7 @@ export class Player {
   /** Brings slots in line with the timeline at t. Returns a time that needs a full resync, if any. */
   private advance(t: number, generation: number) {
     const needed = new Map(this.needed(t).map((at) => [at.trackId, at]))
-    for (const lane of this.timeline.videos) {
+    for (const lane of this.timeline.sources) {
       const at = needed.get(lane.track.id)
       const slot = this.slots.get(lane.track.id)
       const current = slot?.span
@@ -276,7 +295,7 @@ export class Player {
   }
   /** Loads the next clip of an idle track early, so a layer can enter without pausing the others. */
   private cue(t: number) {
-    for (const lane of this.timeline.videos) {
+    for (const lane of this.timeline.sources) {
       const next = lane.spans[lane.locate(t)]
       if (!next || next.start <= t || next.start - t > cueAhead * this.clock.speed) continue
       if (!lane.visible && !(lane.audible && next.asset.audio)) continue
@@ -298,8 +317,8 @@ export class Player {
     const now = performance.now(),
       elapsed = (now - this.wall) * 1000 * this.clock.speed
     this.wall = now
-    // The lowest playing layer is the clock. Gaps run on wall time.
-    const active = this.timeline.videos.flatMap((lane) => this.slots.get(lane.track.id) ?? [])
+    // The lowest playing video layer is the clock, else the first playing audio clip. Gaps run on wall time.
+    const active = this.timeline.sources.flatMap((lane) => this.slots.get(lane.track.id) ?? [])
     const master = active.find((s) => s.span && !s.video.ended && !s.video.paused)
     const measured = master ? timeOf(master.span!, master.video) : this.clock.time + elapsed
     const t = Math.max(this.clock.time, Math.round(measured))
@@ -321,6 +340,7 @@ export class Player {
       else slot.video.playbackRate = Math.abs(drift) > 0.03 * US ? speed * (drift > 0 ? 0.95 : 1.05) : speed
     }
     if (master) master.video.playbackRate = this.clock.speed
+    this.level(t)
     this.cue(t)
     if (active.every((s) => !s.span || s.video.readyState >= 2)) this.draw(t)
     this.update({ time: t })

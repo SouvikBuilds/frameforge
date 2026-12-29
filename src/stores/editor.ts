@@ -1,17 +1,18 @@
 import { create } from 'zustand'
 import { edit, history, travel, type Edit, type History } from '../engine/history'
 import {
+  addAudio,
   addTitle as insertTitle,
   append,
   compile,
   duplicate as duplicateClip,
   frameUs,
+  moveEdge,
   relocate,
   remove,
   reorder,
   split,
   trim,
-  trimTitle,
   US,
   type Timeline,
 } from '../engine/timeline'
@@ -84,16 +85,25 @@ export const undo = (redo = false) => commit(travel(state().history, redo))
 const spanOf = (id: string | null, t = state().timeline) => t.spans.find((s) => s.clip.id === id)
 export const selectedSpan = () => spanOf(state().selected)
 export type Target = { trackId?: string; at?: number }
-/** Adds to the target track, else the selected clip's track, else the first unlocked track. */
+/**
+ * Adds to the target track, else the selected clip's track, else the first unlocked track of the right
+ * type. Video goes to the end of its track and audio goes to the playhead, unless a time is given.
+ */
 export function addClip(asset: Asset, target: Target = {}) {
   const s = state()
-  const near = selectedSpan()
-  const fallback =
-    near?.kind === 'media' && !s.timeline.lanes[near.trackIndex]!.track.locked ? near.trackId : undefined
+  const usable = (trackId?: string) => {
+    const lane = s.timeline.lanes.find((l) => l.track.id === trackId)
+    return lane?.type === asset.kind ? lane : undefined
+  }
+  const near = usable(selectedSpan()?.trackId)
+  const trackId = (usable(target.trackId) ?? (near?.track.locked ? undefined : near))?.track.id
   let id = ''
   try {
     const next = edit(s.history, (p) => {
-      id = append(p, asset.id, target.trackId ?? fallback, target.at)
+      id =
+        asset.kind === 'audio'
+          ? addAudio(p, asset.id, target.at ?? player.snapshot().time, trackId)
+          : append(p, asset.id, trackId, target.at)
     })
     const span = spanOf(id, compile(next.project))!
     commit(next, id, span.start)
@@ -120,10 +130,10 @@ export function addTitle() {
     notify(explain(error))
   }
 }
-/** Sets one edge of the selected title in timeline time. */
-export function trimTitleEdge(edge: 'start' | 'end', us: number) {
+/** Moves one edge of the selected title or audio clip in timeline time. */
+export function trimFree(edge: 'start' | 'end', us: number) {
   const id = state().selected
-  if (id) change((p) => trimTitle(p, id, edge, us))
+  if (id) change((p) => moveEdge(p, id, edge, us))
 }
 /** The clip a split acts on: the selection, else the topmost visible video clip at the playhead. */
 export function splitTarget(t: number) {
@@ -201,7 +211,7 @@ export function trimEdge(edge: 'inUs' | 'outUs', us: number) {
 /** Mutes or unmutes every track. */
 export function muteAll(muted: boolean) {
   change((p) => {
-    for (const track of p.sequence.tracks) if (track.type === 'video') track.muted = muted
+    for (const track of p.sequence.tracks) if (track.type !== 'title') track.muted = muted
   })
 }
 export async function switchProject(project: Project, restoring = false) {
@@ -254,7 +264,7 @@ export async function importProject(file: File) {
 export async function importFiles(files: File[], target?: Target, original?: Asset) {
   if (state().busy) return
   player.pause()
-  set({ busy: 'Reading video…', notice: '' })
+  set({ busy: 'Reading media…', notice: '' })
   const errors: string[] = []
   let at = target?.at
   // Several dropped files follow each other from the drop position.

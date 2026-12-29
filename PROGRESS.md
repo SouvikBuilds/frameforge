@@ -69,7 +69,7 @@ New folder. No existing project was changed. The plan and module boundaries are 
 * **Preview colour differs from export.** The video element and WebCodecs convert colour differently in Chrome. On the test pattern the mean difference is about 9 to 10 of 255. It is largest for SD video without colour tags, which export reads as BT.709. The Phase 1 reference export has the same colours. Decoding the preview with WebCodecs (Phase 3) is the likely fix.
 * Playback still pauses briefly for all layers at a hard cut to another source or a source jump on one track. A layer entering after a gap on its track does not need that pause when it loaded in time.
 * Transform edits commit on Enter or blur. There are no on-canvas handles. The snap distance is fixed. Tracks cannot be renamed or reordered.
-* Only video files can be imported. Many simultaneous large sources, long timelines, sustained A/V sync, memory use, relinking in a browser test, Safari and Firefox are untested for layers.
+* Many simultaneous large sources, long timelines, sustained A/V sync, memory use, relinking in a browser test, Safari and Firefox are untested for layers.
 * Phase 1 limits not mentioned here still apply.
 
 ## Phase 2 · Title overlays complete in Chrome
@@ -91,11 +91,29 @@ New folder. No existing project was changed. The plan and module boundaries are 
 * Titles do not follow when a video edit shifts clips on a video track.
 * Schema 2 was the first layered version. A schema 2 or older editor cannot open a saved schema 3 project.
 
+## Phase 2 · Independent audio complete in Chrome
+
+### Implemented
+
+* Import MP3, WAV, M4A, AAC, OGG and FLAC where the browser can decode them. Audio tracks sit below the video tracks, up to eight, with mute, solo, lock and gain. Clicking an audio file adds it at the playhead.
+* Audio clips can be moved, trimmed, split, duplicated and deleted without shifting other clips. Fade in and fade out are linear and shared by preview and export through `src/engine/audio/fade.ts`.
+* Waveforms are measured once at import, at up to 100 values per second, and stored in the `posters` store in place of a poster.
+* Schema 4 gives assets a `kind` and adds `type: 'audio'` tracks. The 3 → 4 migration marks existing assets as video. `project-v3.json` was produced by the schema 3 code.
+
+### Verified
+
+* 50 unit tests, both builds and six browser suites. The audio suite uses a stereo MP3 and a mono WAV with different sample rates over a video with sound. See [docs/verification](docs/verification/README.md).
+
+### Known limitations
+
+* MP3 and AAC files can start with a few milliseconds of encoder padding, which the preview player may skip and the export may keep. Sync between preview and export has not been measured at that precision. Only MP3 and WAV were tested.
+* Long audio files are decoded completely at import to draw the waveform. Import time for them was not measured.
+* The mix is limited at full scale, so loud overlapping tracks can distort. Lower the track gain. Clips have fades but no gain of their own. Sound that belongs to a video clip has no fades and no waveform.
+
 ### Next milestone · Checkpoint C
 
-1. Audio-only import and audio tracks. Widen `trackSchema.type` and let assets omit picture fields, which needs schema 4 with a migration and fixture. `mix` in `src/engine/audio/render.ts` already accepts any parts. The preview slots need audio elements. Then fades and waveforms.
-2. Adjustable snapping threshold. Bundled fonts, loaded before preview and export, if titles must look the same on every computer.
-3. One real cross-dissolve using source handles. Same-track clips cannot overlap, so model it as a transition between neighbours.
-4. Cleanup of stale `frameforge-output-*` files, clearer storage errors, then the Safari export error.
+1. Adjustable snapping threshold. Bundled fonts, loaded before preview and export, if titles must look the same on every computer.
+2. One real cross-dissolve using source handles. Same-track clips cannot overlap, so model it as a transition between neighbours. This needs schema 5.
+3. Cleanup of stale `frameforge-output-*` files, clearer storage errors, then the Safari export error.
 
 Later phases continue in the order given in CLAUDE_HANDOFF.md. Phase 8 cloud work requires an explicit request.

@@ -8,7 +8,7 @@ const { browser, page, byName, idle } = app
 try {
   await page.goto(editorUrl)
   await idle()
-  await page.getByLabel('Import video files').setInputFiles(fixture)
+  await page.getByLabel('Import media files').setInputFiles(fixture)
   await byName('Add to timeline · fixture.mp4').click()
   // Split at 1 s and 2 s, then lift the middle second.
   await page.keyboard.press('Home')

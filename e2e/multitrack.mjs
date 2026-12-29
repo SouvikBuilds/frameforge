@@ -138,7 +138,7 @@ try {
   await byName('Create project').click()
   await page.getByRole('dialog').waitFor({ state: 'hidden' })
   await idle()
-  await page.getByLabel('Import video files').setInputFiles([fixture, overlay])
+  await page.getByLabel('Import media files').setInputFiles([fixture, overlay])
   await byName('Add to timeline · fixture.mp4').click()
   await byName('Add video track').click()
   await byName('Add to timeline · overlay.mp4').click()

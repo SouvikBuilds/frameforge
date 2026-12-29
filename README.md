@@ -1,6 +1,6 @@
 # FrameForge
 
-A local-first browser editor with layered video tracks. Use desktop Chrome. No account, uploads, backend or application installation is needed.
+A local-first browser editor with layered video, titles and separate audio tracks. Use desktop Chrome. No account, uploads, backend or application installation is needed.
 
 ## Edit a video
 
@@ -19,6 +19,10 @@ Each track has buttons to hide, mute, solo and lock it. Set track gain in the in
 ### Titles
 
 Move the playhead and press **T**, or click **Title** in the timeline toolbar. Type the text in the inspector and set its start, duration, font, size, colour, alignment, position and animations. Press Enter in the text for a new line. Long lines wrap. Drag a title to move it, or drag its edges to change its length. To show two titles at once, click the **T** above the track names to add another title track.
+
+### Music and voice
+
+Import an audio file like a video. Click it to add it at the playhead, or drag it to an audio track. Drag its edges to trim. Select it to set fades in the inspector. With nothing selected, the inspector sets the gain of each track. The note button above the track names adds another audio track, so music and voice can overlap.
 
 The keyboard icon lists shortcuts and browser API availability. The two panel buttons hide or reveal the side panels. Drag the horizontal divider to resize the timeline.
 
@@ -46,7 +50,7 @@ Run commands from this directory. The static site build is **npm run build:web**
 | `npm run typecheck` | Strict TypeScript |
 | `npm run lint` | Oxlint |
 | `npm test` | Timeline, tracks, migration, history, mixer and layout unit tests |
-| `npm run test:e2e` | Five Playwright suites in installed Chrome (single track, layers, titles, migration, gaps) with independently decoded exports. Run a full build first |
+| `npm run test:e2e` | Six Playwright suites in installed Chrome (single track, layers, titles, audio, migration, gaps) with independently decoded exports. Run a full build first |
 | `npm run test:browser-page` | Generate an isolated test page in .test-results after a full build |
 | `npm run test:outputs` | Compare the saved verification files with the programmatically generated source |
 

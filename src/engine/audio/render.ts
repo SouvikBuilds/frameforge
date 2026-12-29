@@ -1,5 +1,5 @@
 import { AudioSampleSink, type InputAudioTrack } from 'mediabunny'
-import { US, type MediaSpan } from '../timeline'
+import { US, type SourceSpan } from '../timeline'
 
 import { RATE } from './rate'
 export const block = 2048
@@ -17,7 +17,7 @@ export function stereo(data: Float32Array[], index: number) {
 }
 // Round absolute boundaries once so adjacent edits neither lose nor repeat audio samples.
 // Yields contiguous interleaved stereo covering exactly the span's sample range.
-export async function* spanAudio(span: MediaSpan, track: InputAudioTrack | null) {
+export async function* spanAudio(span: SourceSpan, track: InputAudioTrack | null) {
   const start = sampleAt(span.start),
     end = sampleAt(span.end)
   const source = (span.asset.firstUs + span.clip.inUs) / US
@@ -66,7 +66,14 @@ export async function* spanAudio(span: MediaSpan, track: InputAudioTrack | null)
   yield* silence(end)
 }
 
-export type Part = { start: number; end: number; gain: number; open: () => AsyncGenerator<Float32Array> }
+export type Part = {
+  start: number
+  end: number
+  gain: number
+  /** Extra level at a sample offset from the start of the part, used for fades. */
+  envelope?: (offset: number) => number
+  open: () => AsyncGenerator<Float32Array>
+}
 type Voice = Part & { stream: AsyncGenerator<Float32Array>; rest: Float32Array; at: number }
 /**
  * Sums parts into fixed blocks on the absolute 48 kHz sample grid from 0 to total. Gaps are silent and
@@ -93,7 +100,11 @@ export async function* mix(parts: readonly Part[], total: number) {
           }
           const count = Math.min(voice.rest.length / 2, stop - voice.at),
             offset = 2 * (voice.at - from)
-          for (let i = 0; i < 2 * count; i++) out[offset + i]! += voice.rest[i]! * voice.gain
+          for (let i = 0; i < count; i++) {
+            const level = voice.gain * (voice.envelope?.(voice.at + i - voice.start) ?? 1)
+            out[offset + 2 * i]! += voice.rest[2 * i]! * level
+            out[offset + 2 * i + 1]! += voice.rest[2 * i + 1]! * level
+          }
           voice.rest = voice.rest.subarray(2 * count)
           voice.at += count
         }

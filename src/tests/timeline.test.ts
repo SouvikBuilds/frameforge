@@ -18,6 +18,7 @@ function fixture() {
   const p = newProject(),
     id = uid()
   p.assets.push({
+    kind: 'video',
     id,
     storageId: uid(),
     name: 'fixture.mp4',
@@ -99,13 +100,14 @@ describe('project', () => {
       readProject({
         ...p,
         schemaVersion: 0,
+        assets: p.assets.map((a) => Object.fromEntries(Object.entries(a).filter(([k]) => k !== 'kind'))),
         sequence: { id: p.sequence.id, name: p.sequence.name, track: legacyTrack(p) },
       }),
     ).toEqual(p)
   })
   it('rejects unknown versions, fields, references and illegal ranges', () => {
     const { p } = fixture()
-    expect(() => readProject({ ...p, schemaVersion: 4 })).toThrow()
+    expect(() => readProject({ ...p, schemaVersion: 5 })).toThrow()
     expect(() => readProject({ ...p, url: 'bad' })).toThrow()
     expect(() => readProject({ ...p, assets: [] })).toThrow()
     compile(p).videos[0]!.track.clips[0]!.outUs = 5 * US + 1

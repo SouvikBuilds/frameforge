@@ -18,7 +18,7 @@ try {
   // Imports are ignored while a project is opening. A person is blocked by the busy overlay.
   await page.getByText('Opening project…').waitFor({ state: 'hidden' })
   await page.getByRole('dialog').waitFor({ state: 'hidden' })
-  await page.getByLabel('Import video files').setInputFiles(fixture)
+  await page.getByLabel('Import media files').setInputFiles(fixture)
   await byName('Add to timeline · fixture.mp4').click()
   await byName('Play (Space)').click()
   await page.waitForFunction(

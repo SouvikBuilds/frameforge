@@ -1,4 +1,7 @@
 import type {
+  Asset,
+  AudioClip,
+  AudioTrack,
   Clip,
   Project,
   Title,
@@ -8,7 +11,15 @@ import type {
   VideoTrack,
   Visual,
 } from '../../types/project'
-import { maxTracks, newTitle, newTitleTrack, newTrack, newVisual, uid } from '../../types/project'
+import {
+  maxTracks,
+  newAudioTrack,
+  newTitle,
+  newTitleTrack,
+  newTrack,
+  newVisual,
+  uid,
+} from '../../types/project'
 
 export const US = 1_000_000
 export const frameUs = (frame: number, fps: number) => Math.round((frame * US) / fps)
@@ -18,7 +29,7 @@ export const frameAt = (time: number, fps: number) => Math.floor(((time + 0.5) *
 export function sampleTime(sourceUs: number, outUs: number, firstUs: number) {
   return (Math.min(sourceUs + 1, outUs - 0.5) + firstUs) / US
 }
-export type AnyClip = Clip | TitleClip
+export type AnyClip = Clip | AudioClip | TitleClip
 export const duration = (c: AnyClip) => ('assetId' in c ? c.outUs - c.inUs : c.durationUs)
 export const clamp = (n: number, min: number, max: number) => Math.max(min, Math.min(n, max))
 export function timecode(t: number, fps: number) {
@@ -28,7 +39,9 @@ export function timecode(t: number, fps: number) {
     .join(':')
 }
 export const clipEnd = (c: AnyClip) => c.startUs + duration(c)
-type Assets = Map<string, Project['assets'][number]>
+type Assets = Map<string, Asset>
+// Mute always wins. A solo on any track silences the tracks without one.
+const heard = (track: VideoTrack | AudioTrack, soloed: boolean) => !track.muted && (!soloed || track.solo)
 function indexSpans<S extends { start: number; end: number }>(spans: S[]) {
   // Index of the first span ending after t. Spans are sorted and never overlap.
   function locate(t: number) {
@@ -51,7 +64,7 @@ function compileVideo(track: VideoTrack, trackIndex: number, assets: Assets, sol
   const lane = indexSpans(
     track.clips.map((clip, index) => {
       const asset = assets.get(clip.assetId)
-      if (!asset) throw Error('Unknown source')
+      if (asset?.kind !== 'video') throw Error('Unknown source')
       const start = clip.startUs
       return {
         kind: 'media' as const,
@@ -75,8 +88,38 @@ function compileVideo(track: VideoTrack, trackIndex: number, assets: Assets, sol
     track,
     evaluate,
     visible: track.visible,
-    // Mute always wins. A solo on any track silences the tracks without one.
-    audible: !track.muted && (!soloed || track.solo),
+    audible: heard(track, soloed),
+  }
+}
+function compileAudio(track: AudioTrack, trackIndex: number, assets: Assets, soloed: boolean) {
+  const lane = indexSpans(
+    track.clips.map((clip, index) => {
+      const asset = assets.get(clip.assetId)
+      if (asset?.kind !== 'audio') throw Error('Unknown source')
+      const start = clip.startUs
+      return {
+        kind: 'audio' as const,
+        start,
+        end: clipEnd(clip),
+        index,
+        trackIndex,
+        trackId: track.id,
+        asset,
+        clip,
+      }
+    }),
+  )
+  function evaluate(t: number) {
+    const span = lane.at(t)
+    return span && { ...span, sourceUs: span.clip.inUs + t - span.start }
+  }
+  return {
+    ...lane,
+    type: 'audio' as const,
+    track,
+    evaluate,
+    visible: false as const,
+    audible: heard(track, soloed),
   }
 }
 function compileTitles(track: TitleTrack, trackIndex: number) {
@@ -100,18 +143,24 @@ function compileTitles(track: TitleTrack, trackIndex: number) {
 export function compile(p: Project) {
   const assets = new Map(p.assets.map((a) => [a.id, a]))
   const { tracks } = p.sequence
-  const soloed = tracks.some((t) => t.type === 'video' && t.solo)
+  const soloed = tracks.some((t) => t.type !== 'title' && t.solo)
   const lanes = tracks.map((track, i) =>
-    track.type === 'video' ? compileVideo(track, i, assets, soloed) : compileTitles(track, i),
+    track.type === 'video'
+      ? compileVideo(track, i, assets, soloed)
+      : track.type === 'audio'
+        ? compileAudio(track, i, assets, soloed)
+        : compileTitles(track, i),
   )
   const videos = lanes.filter((lane) => lane.type === 'video')
+  /** Every track that can be heard. Video tracks come first. */
+  const sources = [...videos, ...lanes.filter((lane) => lane.type === 'audio')]
   const spans: Span[] = lanes.flatMap((lane): Span[] => lane.spans)
   // Hidden and muted tracks still hold their time.
   const total = lanes.reduce((end, lane) => Math.max(end, lane.end), 0)
   /** Visible clips and titles at t, from the bottom layer to the top layer. */
   function layers(t: number): Layer[] {
     return lanes.flatMap((lane): Layer[] => {
-      const at = lane.visible && lane.evaluate(t)
+      const at = lane.type !== 'audio' && lane.visible && lane.evaluate(t)
       return at ? [at] : []
     })
   }
@@ -119,17 +168,22 @@ export function compile(p: Project) {
   function evaluate(t: number) {
     return videos.reduce<MediaLayer | null>((top, lane) => (lane.visible && lane.evaluate(t)) || top, null)
   }
-  const sound = videos.some((lane) => lane.audible && lane.spans.some((s) => s.asset.audio))
-  return { lanes, videos, spans, total, layers, evaluate, sound }
+  const sound = sources.some((lane) => lane.audible && lane.spans.some((s) => s.asset.audio))
+  return { lanes, videos, sources, spans, total, layers, evaluate, sound }
 }
 export type Timeline = ReturnType<typeof compile>
 export type VideoLane = ReturnType<typeof compileVideo>
 export type TitleLane = ReturnType<typeof compileTitles>
-export type Lane = VideoLane | TitleLane
+export type AudioLane = ReturnType<typeof compileAudio>
+export type Lane = VideoLane | AudioLane | TitleLane
 export type MediaSpan = VideoLane['spans'][number]
 export type TitleSpan = TitleLane['spans'][number]
-export type Span = MediaSpan | TitleSpan
+export type AudioSpan = AudioLane['spans'][number]
+/** A clip with a media file. */
+export type SourceSpan = MediaSpan | AudioSpan
+export type Span = SourceSpan | TitleSpan
 export type MediaLayer = MediaSpan & { sourceUs: number }
+export type SourceLayer = SourceSpan & { sourceUs: number }
 export type TitleLayer = TitleSpan & { localUs: number }
 export type Layer = MediaLayer | TitleLayer
 
@@ -174,15 +228,15 @@ function editable(p: Project, id: string) {
 }
 function editableVideo(p: Project, id: string) {
   const at = editable(p, id)
-  if (at && 'assetId' in at.clip) return { ...at, clip: at.clip }
+  if (at && 'visual' in at.clip) return { ...at, clip: at.clip }
 }
 function editableTitle(p: Project, id: string) {
   const at = editable(p, id)
   if (at && 'title' in at.clip) return { ...at, clip: at.clip }
 }
-// Titles are timed to the picture, so an edit to one title never shifts the others.
+// Titles and audio are timed to the picture, so an edit to one never shifts the others.
 function ripple(track: Track, from: number, delta: number) {
-  if (track.type === 'title') return
+  if (track.type !== 'video') return
   for (const c of track.clips.slice(from)) c.startUs += delta
 }
 function insert(clips: AnyClip[], clip: AnyClip) {
@@ -190,18 +244,20 @@ function insert(clips: AnyClip[], clip: AnyClip) {
   clips.splice(index < 0 ? clips.length : index, 0, clip)
 }
 const copyOf = (clip: AnyClip): AnyClip =>
-  'assetId' in clip
-    ? { ...clip, id: uid(), visual: { ...clip.visual, crop: { ...clip.visual.crop } } }
-    : {
-        ...clip,
-        id: uid(),
-        title: { ...clip.title, enter: { ...clip.title.enter }, exit: { ...clip.title.exit } },
-      }
+  'fadeInUs' in clip
+    ? { ...clip, id: uid() }
+    : 'assetId' in clip
+      ? { ...clip, id: uid(), visual: { ...clip.visual, crop: { ...clip.visual.crop } } }
+      : {
+          ...clip,
+          id: uid(),
+          title: { ...clip.title, enter: { ...clip.title.enter }, exit: { ...clip.title.exit } },
+        }
 /** Add an asset at the end of a track, or in the free gap nearest to a requested time. */
 export function append(p: Project, assetId: string, trackId?: string, at?: number) {
   const { tracks } = p.sequence
   const asset = p.assets.find((a) => a.id === assetId)
-  if (!asset) throw Error('Missing media')
+  if (asset?.kind !== 'video') throw Error('Missing media')
   const videos = tracks.filter((t) => t.type === 'video')
   const track = trackId ? videos.find((t) => t.id === trackId) : videos.find((t) => !t.locked)
   if (!track || track.locked) throw Error('Unlock a video track before adding clips.')
@@ -232,6 +288,8 @@ export function split(p: Project, id: string, offset: number) {
     // The text stays on screen across the cut.
     clip.title.exit.type = next.title.enter.type = 'none'
   }
+  // The sound continues across the cut.
+  if ('fadeInUs' in clip && 'fadeInUs' in next) clip.fadeOutUs = next.fadeInUs = 0
   clips.splice(index + 1, 0, next)
   return next.id
 }
@@ -295,47 +353,85 @@ export function setVisual(p: Project, id: string, patch: Partial<Visual>) {
   if (at) Object.assign(at.clip.visual, patch)
 }
 const titleUs = 4 * US
+/** The requested track when it is usable, else the first unlocked one, else a new one. */
+function openClips(p: Project, type: 'title' | 'audio', trackId?: string): AnyClip[] {
+  const open = () => p.sequence.tracks.filter((t) => t.type === type && !t.locked)
+  if (!open().length) addTrack(p, type)
+  // The first audio track is the last one in the list.
+  const tracks = type === 'audio' ? open().reverse() : open()
+  return (tracks.find((t) => t.id === trackId) ?? tracks[0]!).clips
+}
 /** Adds a title in the free space nearest to the requested time, creating a title track when needed. */
 export function addTitle(p: Project, wanted: number, trackId?: string) {
-  const open = () => p.sequence.tracks.filter((t) => t.type === 'title' && !t.locked)
-  if (!open().length) addTrack(p, 'title')
-  const track = open().find((t) => t.id === trackId) ?? open()[0]!
-  const clips: AnyClip[] = track.clips
+  const clips = openClips(p, 'title', trackId)
   const startUs = freeStart(clips, titleUs, wanted)
   const clip: TitleClip = { id: uid(), startUs, durationUs: titleUs, title: newTitle() }
   insert(clips, clip)
   return clip.id
 }
+/** Adds an audio file in the free space nearest to the requested time, creating a track when needed. */
+export function addAudio(p: Project, assetId: string, wanted: number, trackId?: string) {
+  const asset = p.assets.find((a) => a.id === assetId)
+  if (asset?.kind !== 'audio') throw Error('Missing media')
+  const clips = openClips(p, 'audio', trackId)
+  const startUs = freeStart(clips, asset.duration, wanted)
+  const clip: AudioClip = {
+    id: uid(),
+    assetId,
+    startUs,
+    inUs: 0,
+    outUs: asset.duration,
+    fadeInUs: 0,
+    fadeOutUs: 0,
+  }
+  insert(clips, clip)
+  return clip.id
+}
+export function setFades(p: Project, id: string, patch: Partial<Pick<AudioClip, 'fadeInUs' | 'fadeOutUs'>>) {
+  const at = editable(p, id)
+  if (at && 'fadeInUs' in at.clip) Object.assign(at.clip, patch)
+}
 export function setTitle(p: Project, id: string, patch: Partial<Title>) {
   const at = editableTitle(p, id)
   if (at) Object.assign(at.clip.title, patch)
 }
-/** Moves one edge of a title. It stops at its neighbours and keeps at least one frame. */
-export function trimTitle(p: Project, id: string, edge: 'start' | 'end', wanted: number) {
-  const at = editableTitle(p, id)
-  if (!at || !Number.isFinite(wanted)) return
+/**
+ * Moves one edge of a title or audio clip in timeline time. The rest of the clip keeps its place. It stops
+ * at its neighbours and at the ends of its source, and keeps at least one frame.
+ */
+export function moveEdge(p: Project, id: string, edge: 'start' | 'end', wanted: number) {
+  const at = editable(p, id)
+  if (!at || 'visual' in at.clip || !Number.isFinite(wanted)) return
   const { clips, index, clip } = at
   const end = clipEnd(clip),
-    gap = Math.min(clip.durationUs, frameUs(1, p.canvas.fps))
+    gap = Math.min(duration(clip), frameUs(1, p.canvas.fps)),
+    previous = clips[index - 1],
+    source = 'assetId' in clip ? p.assets.find((a) => a.id === clip.assetId)!.duration : Infinity
   if (edge === 'start') {
-    const previous = clips[index - 1]
-    clip.startUs = clamp(Math.round(wanted), previous ? clipEnd(previous) : 0, end - gap)
-    clip.durationUs = end - clip.startUs
+    const earliest = 'assetId' in clip ? clip.startUs - clip.inUs : 0
+    const start = clamp(Math.round(wanted), Math.max(earliest, previous ? clipEnd(previous) : 0), end - gap)
+    if ('assetId' in clip) clip.inUs += start - clip.startUs
+    else clip.durationUs = end - start
+    clip.startUs = start
   } else {
-    const limit = clips[index + 1]?.startUs ?? Infinity
-    clip.durationUs = clamp(Math.round(wanted), clip.startUs + gap, limit) - clip.startUs
+    const latest = 'assetId' in clip ? clip.startUs + source - clip.inUs : Infinity
+    const limit = Math.min(clips[index + 1]?.startUs ?? Infinity, latest)
+    const length = clamp(Math.round(wanted), clip.startUs + gap, limit) - clip.startUs
+    if ('assetId' in clip) clip.outUs = clip.inUs + length
+    else clip.durationUs = length
   }
 }
-/** Titles go on top. A new video track goes above other video and below the titles. */
+/** Titles go on top, new video goes above other video, and new audio goes below other audio. */
 export function addTrack(p: Project, type: Track['type'] = 'video') {
   const { tracks } = p.sequence
   const same = tracks.filter((t) => t.type === type)
   if (same.length >= maxTracks)
     throw Error('A sequence can have up to ' + maxTracks + ' ' + type + ' tracks. Unlock or remove one.')
-  const prefix = type === 'video' ? 'Video ' : 'Titles '
+  const prefix = { video: 'Video ', title: 'Titles ', audio: 'Audio ' }[type]
   let n = same.length + 1
   while (tracks.some((t) => t.name === prefix + n)) n++
   if (type === 'title') tracks.push(newTitleTrack(prefix + n))
+  else if (type === 'audio') tracks.unshift(newAudioTrack(prefix + n))
   else tracks.splice(tracks.findLastIndex((t) => t.type === 'video') + 1, 0, newTrack(prefix + n))
 }
 /** The last video track stays. */

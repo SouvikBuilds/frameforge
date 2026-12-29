@@ -133,7 +133,7 @@ export function ExportDialog({ close }: { close: () => void }) {
             </label>
           ) : (
             <p className="hint">
-              {timeline.videos.some((lane) => lane.spans.some((s) => s.asset.audio))
+              {timeline.sources.some((lane) => lane.spans.some((s) => s.asset.audio))
                 ? 'All tracks with sound are muted. Video only.'
                 : 'This sequence has no audio.'}
             </p>

@@ -9,6 +9,7 @@ import {
   Info,
   Move,
   Sparkles,
+  Music,
   Type,
   AlignLeft,
   AlignCenter,
@@ -19,8 +20,9 @@ import { change, muteAll, select, trimEdge, useEditor } from '../../stores/edito
 import { media } from '../../engine/media/library'
 import {
   relocate,
+  setFades,
   setTitle,
-  trimTitle,
+  moveEdge,
   timecode,
   frameUs,
   setTrack,
@@ -28,6 +30,7 @@ import {
   trim,
   US,
   type MediaSpan,
+  type AudioSpan,
   type TitleSpan,
 } from '../../engine/timeline'
 import { fontIds, fonts, type FontId } from '../../config/fonts'
@@ -86,7 +89,7 @@ export function Inspector() {
     selection = useEditor((s) => s.selected)
   const span = t.spans.find((s) => s.clip.id === selection)
   const { fps, width, height } = p.canvas
-  const silent = t.videos.every(({ track }) => track.muted)
+  const silent = t.sources.every(({ track }) => track.muted)
   return (
     <section className="panel inspector">
       <header className="panel-head">
@@ -108,6 +111,8 @@ export function Inspector() {
             canvas={p.canvas}
             locked={t.lanes[span.trackIndex]!.track.locked}
           />
+        ) : span?.kind === 'audio' ? (
+          <AudioPanel key={span.clip.id} span={span} locked={t.lanes[span.trackIndex]!.track.locked} />
         ) : span ? (
           <TitlePanel
             key={span.clip.id}
@@ -164,7 +169,7 @@ export function Inspector() {
                   <span />
                 </button>
               </div>
-              {t.videos.map(({ track }) => (
+              {t.sources.map(({ track }) => (
                 <NumberField
                   key={track.id}
                   label={track.name + ' gain'}
@@ -299,6 +304,69 @@ function ClipPanel({
     </>
   )
 }
+function AudioPanel({ span, locked }: { span: AudioSpan; locked: boolean }) {
+  const { clip, asset } = span
+  return (
+    <>
+      <div className="group">
+        <div className="identity">
+          <span className="file-icon">
+            <Music />
+          </span>
+          <div className="min-w-0">
+            <strong className="truncate" title={asset.name}>
+              {asset.name}
+            </strong>
+            <small>{asset.audio.codec.toUpperCase() + ' · ' + asset.audio.rate / 1000 + ' kHz'}</small>
+          </div>
+        </div>
+        {locked && <p className="hint">Unlock the track to edit this clip.</p>}
+        <NumberField
+          label="Start"
+          unit="s"
+          min={0}
+          max={86400}
+          disabled={locked}
+          value={span.start / US}
+          commit={(n) => change((p) => relocate(p, clip.id, span.trackId, n * US))}
+        />
+        <NumberField
+          label="Duration"
+          unit="s"
+          min={0}
+          max={86400}
+          disabled={locked}
+          value={(span.end - span.start) / US}
+          commit={(n) => change((p) => moveEdge(p, clip.id, 'end', span.start + n * US))}
+        />
+      </div>
+      <div className="group">
+        <h3>
+          <Sparkles />
+          Fades
+        </h3>
+        {(['fadeInUs', 'fadeOutUs'] as const).map((side) => (
+          <NumberField
+            key={side}
+            label={side === 'fadeInUs' ? 'Fade in' : 'Fade out'}
+            unit="s"
+            min={0}
+            max={Math.min(600, (span.end - span.start) / US)}
+            disabled={locked}
+            value={clip[side] / US}
+            commit={(n) => change((p) => setFades(p, clip.id, { [side]: Math.round(n * US) }))}
+          />
+        ))}
+      </div>
+      <div className="group">
+        <h3>Source details</h3>
+        <Field label="Used from" value={(clip.inUs / US).toFixed(2) + ' s'} />
+        <Field label="File length" value={(asset.duration / US).toFixed(2) + ' s'} />
+        <Field label="File size" value={(asset.size / 1e6).toFixed(2) + ' MB'} />
+      </div>
+    </>
+  )
+}
 const alignments = [
   ['left', AlignLeft],
   ['center', AlignCenter],
@@ -354,7 +422,7 @@ function TitlePanel({ span, canvas, locked }: TitleProps) {
           max={86400}
           disabled={locked}
           value={(span.end - span.start) / US}
-          commit={(n) => change((p) => trimTitle(p, id, 'end', span.start + n * US))}
+          commit={(n) => change((p) => moveEdge(p, id, 'end', span.start + n * US))}
         />
       </div>
       <div className="group">

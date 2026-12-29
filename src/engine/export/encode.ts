@@ -13,8 +13,9 @@ import {
 import { openInput } from '../decoder/input'
 import { mix, sampleAt, spanAudio, type Part } from '../audio/render'
 import { RATE } from '../audio/rate'
+import { fadeGain } from '../audio/fade'
 import { compose, type Drawable } from '../renderer/compose'
-import { US, compile, frameUs, sampleTime, type MediaSpan, type Timeline } from '../timeline'
+import { US, compile, frameUs, sampleTime, type MediaSpan, type SourceSpan, type Timeline } from '../timeline'
 import { audioBitrate, type Job } from './options'
 
 const memoryLimit = 192 * 1024 * 1024
@@ -98,15 +99,19 @@ async function* spanFrames(span: MediaSpan, file: File, frame: number, fps: numb
   }
 }
 function audioParts(timeline: Timeline, files: Job['files']): Part[] {
-  return timeline.videos.flatMap((lane) =>
+  return timeline.sources.flatMap((lane) =>
     !lane.audible || !lane.track.gain
       ? []
-      : lane.spans
+      : (lane.spans as SourceSpan[])
           .filter((span) => span.asset.audio)
           .map((span) => ({
             start: sampleAt(span.start),
             end: sampleAt(span.end),
             gain: lane.track.gain,
+            envelope:
+              span.kind === 'audio' && (span.clip.fadeInUs || span.clip.fadeOutUs)
+                ? (offset: number) => fadeGain((offset * US) / RATE, span.end - span.start, span.clip)
+                : undefined,
             open: async function* () {
               const input = openInput(files[span.asset.id]!)
               try {

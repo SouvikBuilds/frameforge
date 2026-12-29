@@ -822,7 +822,7 @@ dialog small {
   background: #141619;
 }
 .track-head {
-  width: 157px;
+  width: 180px;
   border-right: 1px solid #383a40;
   flex: none;
   background: #191b1f;
@@ -1021,6 +1021,26 @@ dialog small {
 .title-clip .clip-label {
   height: 100%;
   background: none;
+}
+.clip.audio-clip {
+  border-color: #57ab8a;
+  background: #24523f;
+}
+.audio-clip .clip-label {
+  background: #1b4032b0;
+}
+.audio-clip.missing {
+  background: #6c3333;
+}
+.waveform {
+  position: absolute;
+  inset: 23px 0 0;
+  width: 100%;
+  height: calc(100% - 23px);
+}
+.track-title[data-type='audio'] .badge {
+  color: #c4f0dd;
+  background: #2c6650;
 }
 .title-text {
   width: 100%;
