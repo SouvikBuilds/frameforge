@@ -18,9 +18,9 @@ export function stereo(data: Float32Array[], index: number) {
 // Round absolute boundaries once so adjacent edits neither lose nor repeat audio samples.
 // Yields contiguous interleaved stereo covering exactly the span's sample range.
 export async function* spanAudio(span: SourceSpan, track: InputAudioTrack | null) {
-  const start = sampleAt(span.start),
-    end = sampleAt(span.end)
-  const source = (span.asset.firstUs + span.clip.inUs) / US
+  const start = sampleAt(span.from),
+    end = sampleAt(span.to)
+  const source = (span.asset.firstUs + span.sourceIn) / US
   let cursor = start
   function packet(samples: Float32Array) {
     cursor += samples.length / 2
@@ -32,7 +32,7 @@ export async function* spanAudio(span: SourceSpan, track: InputAudioTrack | null
   if (track) {
     const sink = new AudioSampleSink(track)
     // Include the packet containing the edit's in point, even for non-aligned cuts.
-    for await (const sample of sink.samples(source - 0.25, source + (span.end - span.start) / US)) {
+    for await (const sample of sink.samples(source - 0.25, source + (span.to - span.from) / US)) {
       try {
         const offset = (sample.timestamp - source) * RATE + start
         const stop = Math.min(end, Math.round(offset + sample.duration * RATE))

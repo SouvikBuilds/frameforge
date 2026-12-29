@@ -9,13 +9,17 @@ import {
   type SourceLayer,
   type SourceSpan,
 } from '../timeline'
-import { fadeGain } from '../audio/fade'
+import { levelAt } from '../audio/fade'
 import { media } from '../media/library'
-import { newProject, type Project } from '../../types/project'
+import { newProject, type Clip, type Project } from '../../types/project'
 
 type Clock = { time: number; playing: boolean; loop: boolean; speed: number }
-/** One media element per video or audio track, so sources on different tracks can play together. */
+/**
+ * Two media elements per video or audio track. One plays while the other loads the next clip, and both play
+ * during a cross-dissolve.
+ */
 type Slot = {
+  trackId: string
   video: HTMLVideoElement
   url: string
   storageId: string
@@ -24,9 +28,16 @@ type Slot = {
   output?: { source: MediaElementAudioSourceNode; gain: GainNode }
 }
 const cueAhead = 1.5 * US
-const position = (at: SourceLayer) => sampleTime(at.sourceUs, at.clip.outUs, Math.max(0, at.asset.firstUs))
+const position = (at: SourceLayer) => sampleTime(at.sourceUs, at.sourceOut, Math.max(0, at.asset.firstUs))
 const timeOf = (span: SourceSpan, v: HTMLVideoElement) =>
   span.start + Math.round(v.currentTime * US) - Math.max(0, span.asset.firstUs) - span.clip.inUs
+
+/** The next clip goes on exactly where this one stops in the same file. */
+const continues = (span: SourceSpan, next: SourceSpan) =>
+  span.asset.id === next.asset.id &&
+  span.end === next.start &&
+  span.clip.outUs === next.clip.inUs &&
+  !next.lead
 
 export class Player {
   private clock: Clock = { time: 0, playing: false, loop: false, speed: 1 }
@@ -51,14 +62,20 @@ export class Player {
     this.clock = { ...this.clock, ...patch }
     for (const fn of this.listeners) fn()
   }
-  private slot(trackId: string) {
-    let slot = this.slots.get(trackId)
+  private slotsOf(trackId: string) {
+    return [0, 1].flatMap((n) => this.slots.get(trackId + '/' + n) ?? [])
+  }
+  /** An element of the track that is not playing, preferring one that already holds the file. */
+  private idle(trackId: string, storageId: string) {
+    const free = this.slotsOf(trackId).filter((s) => !s.span)
+    let slot = free.find((s) => s.storageId === storageId)
+    if (!slot && this.slotsOf(trackId).length === 2) slot = free[0]
     if (!slot) {
       const video = document.createElement('video')
       video.playsInline = true
       video.preload = 'auto'
-      slot = { video, url: '', storageId: '', span: null, cued: '' }
-      this.slots.set(trackId, slot)
+      slot = { trackId, video, url: '', storageId: '', span: null, cued: '' }
+      this.slots.set(trackId + '/' + this.slotsOf(trackId).length, slot)
       this.connect()
     }
     return slot
@@ -74,44 +91,38 @@ export class Player {
   }
   private release(keep = new Set<string>()) {
     for (const [id, slot] of this.slots) {
-      if (keep.has(id)) continue
+      if (keep.has(slot.trackId)) continue
       this.unload(slot)
       slot.output?.source.disconnect()
       slot.output?.gain.disconnect()
       this.slots.delete(id)
     }
   }
-  /** Routes every element through its track gain and applies mute and solo. */
+  /** Routes every element through its own gain and applies mute and solo. */
   private connect() {
-    for (const { track, audible } of this.timeline.sources) {
-      const slot = this.slots.get(track.id)
-      if (!slot) continue
-      if (this.audio && !slot.output) {
-        const source = this.audio.createMediaElementSource(slot.video),
-          gain = this.audio.createGain()
-        source.connect(gain).connect(this.audio.destination)
-        slot.output = { source, gain }
+    for (const lane of this.timeline.sources)
+      for (const slot of this.slotsOf(lane.track.id)) {
+        if (this.audio && !slot.output) {
+          const source = this.audio.createMediaElementSource(slot.video),
+            gain = this.audio.createGain()
+          source.connect(gain).connect(this.audio.destination)
+          slot.output = { source, gain }
+        }
+        slot.video.muted = !lane.audible
       }
-      slot.video.muted = !audible
-    }
     this.level(this.clock.time)
   }
-  /** Applies track gain and clip fades at t. The short ramp avoids audible steps between frames. */
+  /** Applies track gain, fades and dissolves at t. The short ramp avoids audible steps between frames. */
   private level(t: number) {
     if (!this.audio) return
-    for (const { track, type } of this.timeline.sources) {
-      const slot = this.slots.get(track.id)
-      if (!slot?.output) continue
-      const { span } = slot
-      // An idle audio track rests at zero, so a clip that fades in does not start with a click.
-      const fade =
-        span?.kind === 'audio'
-          ? fadeGain(t - span.start, span.end - span.start, span.clip)
-          : type === 'audio'
-            ? 0
-            : 1
-      slot.output.gain.gain.setTargetAtTime(track.gain * fade, this.audio.currentTime, 0.008)
-    }
+    for (const { track } of this.timeline.sources)
+      for (const { span, output } of this.slotsOf(track.id))
+        // An idle element rests at zero, so a clip that fades in does not start with a click.
+        output?.gain.gain.setTargetAtTime(
+          span ? track.gain * levelAt(span, t) : 0,
+          this.audio.currentTime,
+          0.008,
+        )
   }
   attach(canvas: HTMLCanvasElement) {
     this.ctx = canvas.getContext('2d', { alpha: false })
@@ -161,10 +172,9 @@ export class Player {
   }
   /** Clips that must play at t: visible picture, or sound from a hidden track. */
   private needed(t: number) {
-    return this.timeline.sources.flatMap((lane): SourceLayer[] => {
-      const at = lane.evaluate(t)
-      return at && (lane.visible || (lane.audible && at.asset.audio)) ? [at] : []
-    })
+    return this.timeline.sources.flatMap((lane) =>
+      (lane.playing(t) as SourceLayer[]).filter((at) => lane.visible || (lane.audible && at.asset.audio)),
+    )
   }
   private prepare(slot: Slot, at: SourceLayer, file: File, done: () => void, fail: () => void) {
     const v = slot.video
@@ -201,8 +211,17 @@ export class Player {
         const { title, durationUs } = layer.clip
         return [{ title, localUs: layer.localUs, durationUs }]
       }
-      const slot = this.slots.get(lane.track.id)
-      return slot?.span?.kind === 'media' ? [{ image: slot.video, visual: slot.span.clip.visual }] : []
+      const layer = lane.type === 'video' && lane.layer(at)
+      if (!layer) return []
+      const shown = ({ clip }: { clip: Clip }) => {
+        const slot = this.slotsOf(lane.track.id).find((s) => s.span?.clip.id === clip.id)
+        return slot && { image: slot.video, visual: clip.visual }
+      }
+      const incoming = shown(layer),
+        outgoing = layer.kind === 'dissolve' && shown(layer.outgoing)
+      if (layer.kind === 'dissolve' && incoming && outgoing)
+        return [{ outgoing, incoming, progress: layer.progress }]
+      return incoming ? [incoming] : []
     })
     compose(this.ctx, layers, this.project.canvas)
   }
@@ -245,7 +264,7 @@ export class Player {
       }, fail)
     }
     for (const at of available) {
-      const slot = this.slot(at.trackId)
+      const slot = this.idle(at.trackId, at.asset.storageId)!
       // Set first. An element already at the position completes at once and draws.
       slot.span = at
       this.prepare(
@@ -263,48 +282,48 @@ export class Player {
   }
   /** Brings slots in line with the timeline at t. Returns a time that needs a full resync, if any. */
   private advance(t: number, generation: number) {
-    const needed = new Map(this.needed(t).map((at) => [at.trackId, at]))
-    for (const lane of this.timeline.sources) {
-      const at = needed.get(lane.track.id)
-      const slot = this.slots.get(lane.track.id)
-      const current = slot?.span
-      if (!at) {
-        if (slot && current) {
-          slot.video.pause()
-          slot.span = null
-        }
-      } else if (slot && current?.clip.id !== at.clip.id) {
-        const v = slot.video
-        // A split without a source discontinuity should not restart playback.
-        const continuous =
-          current &&
-          !v.ended &&
-          current.asset.id === at.asset.id &&
-          current.end === at.start &&
-          current.clip.outUs === at.clip.inUs
-        if (continuous) slot.span = at
-        else if (!current && slot.cued === at.clip.id && v.readyState >= 2 && !v.seeking) {
-          slot.span = at
-          v.playbackRate = this.clock.speed
-          void v.play().catch(() => {
-            if (generation === this.generation) this.seek(this.clock.time, true)
-          })
-        } else return at.start
-      } else if (!slot) return at.start
+    const waiting = new Map(this.needed(t).map((at) => [at.clip.id, at]))
+    for (const slot of this.slots.values()) if (slot.span) this.keep(slot, waiting)
+    for (const at of waiting.values()) {
+      const slot = this.slotsOf(at.trackId).find((s) => !s.span && s.cued === at.clip.id)
+      if (!slot || slot.video.readyState < 2 || slot.video.seeking) return at.from
+      slot.span = at
+      slot.cued = ''
+      slot.video.playbackRate = this.clock.speed
+      void slot.video.play().catch(() => {
+        if (generation === this.generation) this.seek(this.clock.time, true)
+      })
     }
   }
-  /** Loads the next clip of an idle track early, so a layer can enter without pausing the others. */
+  /** Takes the clip of a playing slot off the waiting list, or frees the slot when its clip is over. */
+  private keep(slot: Slot, waiting: Map<string, SourceLayer>) {
+    const { video, span } = slot
+    if (!span || waiting.delete(span.clip.id)) return
+    // A split without a source discontinuity should not restart playback.
+    const next = [...waiting.values()].find((at) => at.trackId === slot.trackId && continues(span, at))
+    if (next && !video.ended) {
+      slot.span = next
+      waiting.delete(next.clip.id)
+      return
+    }
+    video.pause()
+    slot.span = null
+  }
+  /** Loads the next clip of each track early, so it can start without pausing the others. */
   private cue(t: number) {
     for (const lane of this.timeline.sources) {
-      const next = lane.spans[lane.locate(t)]
-      if (!next || next.start <= t || next.start - t > cueAhead * this.clock.speed) continue
+      const i = lane.locate(t),
+        next = [lane.spans[i], lane.spans[i + 1]].find((s) => s && s.from > t)
+      if (!next || next.from - t > cueAhead * this.clock.speed) continue
       if (!lane.visible && !(lane.audible && next.asset.audio)) continue
+      const slots = this.slotsOf(lane.track.id)
+      if (slots.some((s) => s.cued === next.clip.id || (s.span && continues(s.span, next)))) continue
       const file = media(next.asset)?.file
-      const slot = this.slot(lane.track.id)
-      if (!file || slot.span || slot.cued === next.clip.id) continue
+      const slot = file && this.idle(lane.track.id, next.asset.storageId)
+      if (!slot) continue
       this.prepare(
         slot,
-        { ...next, sourceUs: next.clip.inUs },
+        { ...next, sourceUs: next.sourceIn },
         file,
         () => {},
         () => {},
@@ -318,7 +337,9 @@ export class Player {
       elapsed = (now - this.wall) * 1000 * this.clock.speed
     this.wall = now
     // The lowest playing video layer is the clock, else the first playing audio clip. Gaps run on wall time.
-    const active = this.timeline.sources.flatMap((lane) => this.slots.get(lane.track.id) ?? [])
+    const active = this.timeline.sources.flatMap((lane) =>
+      this.slotsOf(lane.track.id).sort((a, b) => (a.span?.start ?? 0) - (b.span?.start ?? 0)),
+    )
     const master = active.find((s) => s.span && !s.video.ended && !s.video.paused)
     const measured = master ? timeOf(master.span!, master.video) : this.clock.time + elapsed
     const t = Math.max(this.clock.time, Math.round(measured))

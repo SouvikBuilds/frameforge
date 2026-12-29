@@ -8,6 +8,7 @@ import {
   Timer,
   Info,
   Move,
+  Blend,
   Sparkles,
   Music,
   Type,
@@ -19,7 +20,9 @@ import { Button } from '../ui/button'
 import { change, muteAll, select, trimEdge, useEditor } from '../../stores/editor'
 import { media } from '../../engine/media/library'
 import {
+  hasJoin,
   relocate,
+  setDissolve,
   setFades,
   setTitle,
   moveEdge,
@@ -108,6 +111,10 @@ export function Inspector() {
           <ClipPanel
             key={span.clip.id}
             span={span}
+            joined={hasJoin(
+              t.videos.find((l) => l.track.id === span.trackId)!,
+              span.index,
+            )}
             canvas={p.canvas}
             locked={t.lanes[span.trackIndex]!.track.locked}
           />
@@ -196,10 +203,12 @@ export function Inspector() {
 }
 function ClipPanel({
   span,
+  joined,
   canvas,
   locked,
 }: {
   span: MediaSpan
+  joined: boolean
   canvas: Project['canvas']
   locked: boolean
 }) {
@@ -287,6 +296,26 @@ function ClipPanel({
           )
         })}
       </div>
+      {joined && (
+        <div className="group">
+          <h3>
+            <Blend />
+            Transition in
+          </h3>
+          <NumberField
+            label="Cross-dissolve"
+            unit="s"
+            min={0}
+            max={20}
+            disabled={locked}
+            value={(2 * span.lead) / US}
+            commit={(n) => change((p) => setDissolve(p, clip.id, n * US))}
+          />
+          <p className="hint">
+            Blends from the clip in front. Clips without unused footage at the cut are shortened to make room.
+          </p>
+        </div>
+      )}
       <TransformPanel id={clip.id} visual={clip.visual} canvas={canvas} locked={locked} />
       <div className="group">
         <h3>Source details</h3>

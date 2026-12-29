@@ -60,7 +60,51 @@ function indexSpans<S extends { start: number; end: number }>(spans: S[]) {
   }
   return { spans, locate, at, end: spans.at(-1)?.end ?? 0 }
 }
+const joined = (clips: readonly Clip[], i: number) =>
+  i > 0 && i < clips.length && clipEnd(clips[i - 1]!) === clips[i]!.startUs
+/**
+ * Half length of the cross-dissolve in front of each clip, or 0. A dissolve is centred on the cut and needs
+ * unused source on both sides. It never overlaps another dissolve on the same clip. When later edits leave
+ * less room it gets shorter, and it stops when the two clips are no longer next to each other.
+ */
+function dissolves(clips: readonly Clip[], assets: Assets) {
+  const halves: number[] = []
+  clips.forEach((clip, i) => {
+    const previous = clips[i - 1]
+    if (!previous || !clip.dissolve || clip.dissolve.fromId !== previous.id || !joined(clips, i)) {
+      halves.push(0)
+      return
+    }
+    const spare = assets.get(previous.assetId)!.duration - previous.outUs
+    const free = duration(previous) - halves[i - 1]!
+    halves.push(
+      Math.max(0, Math.min(Math.floor(clip.dissolve.us / 2), spare, clip.inUs, free, duration(clip))),
+    )
+  })
+  return halves
+}
+/** Range that a clip is on screen or heard, including its dissolves, in timeline and source time. */
+const reach = (clip: Clip | AudioClip, lead = 0, tail = 0) => ({
+  lead,
+  tail,
+  from: clip.startUs - lead,
+  to: clipEnd(clip) + tail,
+  sourceIn: clip.inUs - lead,
+  sourceOut: clip.outUs + tail,
+})
+/** Clips of a lane that are active at t. There are two during a dissolve, the outgoing one first. */
+function playing<S extends { from: number; to: number; start: number; clip: { inUs: number } }>(
+  { spans, locate }: { spans: S[]; locate: (t: number) => number },
+  t: number,
+) {
+  const i = locate(t)
+  return spans
+    .slice(Math.max(0, i - 1), i + 2)
+    .filter((s) => t >= s.from && t < s.to)
+    .map((s) => ({ ...s, sourceUs: s.clip.inUs + t - s.start }))
+}
 function compileVideo(track: VideoTrack, trackIndex: number, assets: Assets, soloed: boolean) {
+  const halves = dissolves(track.clips, assets)
   const lane = indexSpans(
     track.clips.map((clip, index) => {
       const asset = assets.get(clip.assetId)
@@ -68,6 +112,7 @@ function compileVideo(track: VideoTrack, trackIndex: number, assets: Assets, sol
       const start = clip.startUs
       return {
         kind: 'media' as const,
+        ...reach(clip, halves[index], halves[index + 1]),
         start,
         end: clipEnd(clip),
         index,
@@ -82,11 +127,19 @@ function compileVideo(track: VideoTrack, trackIndex: number, assets: Assets, sol
     const span = lane.at(t)
     return span && { ...span, sourceUs: span.clip.inUs + t - span.start }
   }
+  function layer(t: number) {
+    const [first, second] = playing(lane, t)
+    if (!first || !second) return first ?? null
+    const progress = (t - second.from) / (first.to - second.from)
+    return { ...second, kind: 'dissolve' as const, outgoing: first, progress }
+  }
   return {
     ...lane,
     type: 'video' as const,
     track,
     evaluate,
+    playing: (t: number) => playing(lane, t),
+    layer,
     visible: track.visible,
     audible: heard(track, soloed),
   }
@@ -99,6 +152,7 @@ function compileAudio(track: AudioTrack, trackIndex: number, assets: Assets, sol
       const start = clip.startUs
       return {
         kind: 'audio' as const,
+        ...reach(clip),
         start,
         end: clipEnd(clip),
         index,
@@ -118,6 +172,7 @@ function compileAudio(track: AudioTrack, trackIndex: number, assets: Assets, sol
     type: 'audio' as const,
     track,
     evaluate,
+    playing: (t: number) => playing(lane, t),
     visible: false as const,
     audible: heard(track, soloed),
   }
@@ -160,7 +215,8 @@ export function compile(p: Project) {
   /** Visible clips and titles at t, from the bottom layer to the top layer. */
   function layers(t: number): Layer[] {
     return lanes.flatMap((lane): Layer[] => {
-      const at = lane.type !== 'audio' && lane.visible && lane.evaluate(t)
+      if (lane.type === 'audio' || !lane.visible) return []
+      const at = lane.type === 'video' ? lane.layer(t) : lane.evaluate(t)
       return at ? [at] : []
     })
   }
@@ -185,7 +241,8 @@ export type Span = SourceSpan | TitleSpan
 export type MediaLayer = MediaSpan & { sourceUs: number }
 export type SourceLayer = SourceSpan & { sourceUs: number }
 export type TitleLayer = TitleSpan & { localUs: number }
-export type Layer = MediaLayer | TitleLayer
+export type DissolveLayer = Extract<ReturnType<VideoLane['layer']>, { kind: 'dissolve' }>
+export type Layer = MediaLayer | DissolveLayer | TitleLayer
 
 /**
  * Same-track collision policy. A clip lands in the free gap nearest to the requested start, so an
@@ -247,7 +304,7 @@ const copyOf = (clip: AnyClip): AnyClip =>
   'fadeInUs' in clip
     ? { ...clip, id: uid() }
     : 'assetId' in clip
-      ? { ...clip, id: uid(), visual: { ...clip.visual, crop: { ...clip.visual.crop } } }
+      ? { ...clip, id: uid(), dissolve: null, visual: { ...clip.visual, crop: { ...clip.visual.crop } } }
       : {
           ...clip,
           id: uid(),
@@ -271,7 +328,15 @@ export function append(p: Project, assetId: string, trackId?: string, at?: numbe
   const last = track.clips.at(-1)
   let startUs = last ? clipEnd(last) : 0
   if (at !== undefined && !first) startUs = freeStart(track.clips, asset.duration, at)
-  const clip = { id: uid(), assetId, startUs, inUs: 0, outUs: asset.duration, visual: newVisual() }
+  const clip: Clip = {
+    id: uid(),
+    assetId,
+    startUs,
+    inUs: 0,
+    outUs: asset.duration,
+    visual: newVisual(),
+    dissolve: null,
+  }
   insert(track.clips, clip)
   return clip.id
 }
@@ -288,6 +353,9 @@ export function split(p: Project, id: string, offset: number) {
     // The text stays on screen across the cut.
     clip.title.exit.type = next.title.enter.type = 'none'
   }
+  // A dissolve behind the clip now follows its second part.
+  const after = clips[index + 1]
+  if (after && 'visual' in after && after.dissolve?.fromId === clip.id) after.dissolve.fromId = next.id
   // The sound continues across the cut.
   if ('fadeInUs' in clip && 'fadeInUs' in next) clip.fadeOutUs = next.fadeInUs = 0
   clips.splice(index + 1, 0, next)
@@ -306,6 +374,45 @@ export function trim(p: Project, id: string, edge: 'inUs' | 'outUs', time: numbe
       ? clamp(Math.round(time), 0, clip.outUs - gap)
       : clamp(Math.round(time), clip.inUs + gap, asset.duration)
   ripple(track, index + 1, duration(clip) - before)
+}
+/** Whether a clip starts exactly where the clip in front of it ends. */
+export const hasJoin = (lane: VideoLane, index: number) => joined(lane.track.clips, index)
+/**
+ * Sets the cross-dissolve in front of a clip, or removes it with 0. Where a clip has no unused source for
+ * the overlap, it is shortened by just enough and later clips on the track close up.
+ */
+export function setDissolve(p: Project, id: string, us: number) {
+  const at = editableVideo(p, id)
+  if (!at || at.track.type !== 'video' || !Number.isFinite(us)) return
+  const { index, clip } = at
+  const { clips } = at.track
+  if (us <= 0) {
+    clip.dissolve = null
+    return
+  }
+  if (!joined(clips, index)) return
+  const assets = new Map(p.assets.map((a) => [a.id, a]))
+  const previous = clips[index - 1]!
+  const halves = dissolves(clips, assets)
+  const spare = assets.get(previous.assetId)!.duration - previous.outUs
+  // Shortening a clip gives source for the overlap but also uses up its length.
+  const limit = (room: number, unused: number) => (room <= unused ? room : (room + unused) / 2)
+  const most = Math.min(
+    us / 2,
+    10 * US,
+    limit(duration(previous) - halves[index - 1]!, spare),
+    limit(duration(clip) - (halves[index + 1] ?? 0), clip.inUs),
+  )
+  const { fps } = p.canvas
+  const half = frameUs(Math.floor((most * fps) / US + 0.01), fps)
+  if (half <= 0) throw Error('These clips are too short for a cross-dissolve.')
+  const cutOut = Math.max(0, half - spare),
+    cutIn = Math.max(0, half - clip.inUs)
+  previous.outUs -= cutOut
+  clip.inUs += cutIn
+  clip.startUs -= cutOut
+  ripple(at.track, index + 1, -cutOut - cutIn)
+  clip.dissolve = { fromId: previous.id, us: 2 * half }
 }
 /** Ripple delete closes the clip's own duration. A lift leaves the gap. */
 export function remove(p: Project, id: string, lift = false) {

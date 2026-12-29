@@ -7,10 +7,12 @@ import {
   compile,
   duplicate as duplicateClip,
   frameUs,
+  hasJoin,
   moveEdge,
   relocate,
   remove,
   reorder,
+  setDissolve,
   split,
   trim,
   US,
@@ -18,7 +20,7 @@ import {
 } from '../engine/timeline'
 import { newProject, readProject, uid, type Asset, type Project } from '../types/project'
 import { ingest, media, restoreMedia } from '../engine/media/library'
-import { lastProject, saveProject } from '../storage/local'
+import { lastProject, removeStaleOutputs, saveProject } from '../storage/local'
 import { player } from '../engine/playback/player'
 
 type Editor = {
@@ -43,7 +45,13 @@ export const useEditor = create<Editor>(() => ({
 export const state = useEditor.getState
 const set = useEditor.setState
 let timer: number | undefined
-export const explain = (error: unknown) => (error instanceof Error ? error.message : String(error))
+const full = (error: unknown) => (error as { name?: unknown } | null)?.name === 'QuotaExceededError'
+export const explain = (error: unknown) =>
+  full(error)
+    ? 'Browser storage is full. Delete old projects in Open project, or free disk space.'
+    : error instanceof Error
+      ? error.message
+      : String(error)
 export const notify = (notice: string) => set({ notice })
 player.onError = notify
 export const select = (selected: string | null) => set({ selected })
@@ -55,11 +63,13 @@ export async function save() {
     await saveProject(project)
     if (project === state().history.project) set({ status: 'Saved' })
     return true
-  } catch {
+  } catch (error) {
     if (project === state().history.project)
       set({
         status: 'Save failed',
-        notice: 'Local storage failed. Download project JSON and keep your original files.',
+        notice:
+          (full(error) ? explain(error) : 'The browser could not save this project.') +
+          ' Download the project JSON now and keep your original files.',
       })
     return false
   }
@@ -208,6 +218,25 @@ export function trimEdge(edge: 'inUs' | 'outUs', us: number) {
     notify(explain(error))
   }
 }
+/** The clip after the cut that a new dissolve goes on: the start of the selected clip, else its end. */
+export function dissolveTarget() {
+  const span = selectedSpan(),
+    lane = span && state().timeline.lanes[span.trackIndex]
+  if (span?.kind !== 'media' || lane?.type !== 'video' || lane.track.locked) return
+  const index = [span.index, span.index + 1].find((i) => hasJoin(lane, i) && !lane.spans[i]!.lead)
+  return index === undefined ? undefined : lane.spans[index]
+}
+export function addDissolve() {
+  const target = dissolveTarget()
+  if (!target) return
+  try {
+    const next = edit(state().history, (p) => setDissolve(p, target.clip.id, US))
+    // Show the middle of the new dissolve.
+    commit(next, target.clip.id, spanOf(target.clip.id, compile(next.project))!.start)
+  } catch (error) {
+    notify(explain(error))
+  }
+}
 /** Mutes or unmutes every track. */
 export function muteAll(muted: boolean) {
   change((p) => {
@@ -242,6 +271,8 @@ export async function switchProject(project: Project, restoring = false) {
   }
 }
 export async function boot() {
+  // Best effort. Some origins have no file storage.
+  void removeStaleOutputs().catch(() => undefined)
   try {
     const p = await lastProject()
     if (p) await switchProject(p, true)

@@ -97,7 +97,15 @@ describe('audio tracks', () => {
   it('rejects an audio file on a video track', () => {
     const { p, asset } = scene()
     const video = compile(p).videos[0]!.track
-    video.clips.push({ id: uid(), assetId: asset, startUs: 0, inUs: 0, outUs: US, visual: newVisual() })
+    video.clips.push({
+      id: uid(),
+      assetId: asset,
+      startUs: 0,
+      inUs: 0,
+      outUs: US,
+      visual: newVisual(),
+      dissolve: null,
+    })
     expect(() => readProject(p)).toThrow('Invalid clip source')
   })
 })

@@ -13,7 +13,7 @@ import {
 import { openInput } from '../decoder/input'
 import { mix, sampleAt, spanAudio, type Part } from '../audio/render'
 import { RATE } from '../audio/rate'
-import { fadeGain } from '../audio/fade'
+import { levelAt } from '../audio/fade'
 import { compose, type Drawable } from '../renderer/compose'
 import { US, compile, frameUs, sampleTime, type MediaSpan, type SourceSpan, type Timeline } from '../timeline'
 import { audioBitrate, type Job } from './options'
@@ -79,12 +79,12 @@ async function validate(file: Blob, job: Job, total: number) {
     input.dispose()
   }
 }
-function* sourceTimes(span: MediaSpan, frame: number, fps: number) {
-  for (let i = frame; frameUs(i, fps) < span.end; i++)
-    yield sampleTime(span.clip.inUs + frameUs(i, fps) - span.start, span.clip.outUs, span.asset.firstUs)
+function* sourceTimes(span: Omit<MediaSpan, 'kind'>, frame: number, fps: number) {
+  for (let i = frame; frameUs(i, fps) < span.to; i++)
+    yield sampleTime(span.clip.inUs + frameUs(i, fps) - span.start, span.sourceOut, span.asset.firstUs)
 }
 // Frames of one clip on consecutive output frames. The pool of two canvases bounds decoded memory.
-async function* spanFrames(span: MediaSpan, file: File, frame: number, fps: number) {
+async function* spanFrames(span: Omit<MediaSpan, 'kind'>, file: File, frame: number, fps: number) {
   const input = openInput(file)
   try {
     const track = await input.getPrimaryVideoTrack()
@@ -105,13 +105,10 @@ function audioParts(timeline: Timeline, files: Job['files']): Part[] {
       : (lane.spans as SourceSpan[])
           .filter((span) => span.asset.audio)
           .map((span) => ({
-            start: sampleAt(span.start),
-            end: sampleAt(span.end),
+            start: sampleAt(span.from),
+            end: sampleAt(span.to),
             gain: lane.track.gain,
-            envelope:
-              span.kind === 'audio' && (span.clip.fadeInUs || span.clip.fadeOutUs)
-                ? (offset: number) => fadeGain((offset * US) / RATE, span.end - span.start, span.clip)
-                : undefined,
+            envelope: (offset: number) => levelAt(span, span.from + (offset * US) / RATE),
             open: async function* () {
               const input = openInput(files[span.asset.id]!)
               try {
@@ -147,7 +144,7 @@ export async function encode(job: Job, progress: (fraction: number) => void) {
   output.addVideoTrack(video, { frameRate: fps })
   if (audio) output.addAudioTrack(audio)
   const samples = audio ? mix(audioParts(timeline, files), sampleAt(timeline.total)) : null
-  const open = new Map<string, { span: MediaSpan; frames: ReturnType<typeof spanFrames> }>()
+  const open = new Map<string, { span: Omit<MediaSpan, 'kind'>; frames: ReturnType<typeof spanFrames> }>()
   let stage = 'Initializing encoders'
   let audioTime = 0,
     last = -1
@@ -171,13 +168,25 @@ export async function encode(job: Job, progress: (fraction: number) => void) {
       }
     }
   }
+  const picture = async (span: Omit<MediaSpan, 'kind'>, frame: number) => {
+    const { clip, asset } = span
+    stage = 'Decoding ' + asset.name
+    let source = open.get(clip.id)
+    if (!source) {
+      source = { span, frames: spanFrames(span, files[asset.id]!, frame, fps) }
+      open.set(clip.id, source)
+    }
+    const next = await source.frames.next()
+    if (next.done) throw Error('No frame at ' + (frame / fps).toFixed(3) + ' s.')
+    return { image: next.value, visual: clip.visual }
+  }
   try {
     await output.start()
     for (let frame = 0; frameUs(frame, fps) < timeline.total; frame++) {
       const t = frameUs(frame, fps),
         end = Math.min(timeline.total, frameUs(frame + 1, fps))
       for (const [id, { span, frames }] of open)
-        if (span.end <= t) {
+        if (span.to <= t) {
           open.delete(id)
           await frames.return(undefined)
         }
@@ -188,16 +197,11 @@ export async function encode(job: Job, progress: (fraction: number) => void) {
           layers.push({ title, localUs: layer.localUs, durationUs })
           continue
         }
-        const { clip, asset } = layer
-        stage = 'Decoding ' + asset.name
-        let source = open.get(clip.id)
-        if (!source) {
-          source = { span: layer, frames: spanFrames(layer, files[asset.id]!, frame, fps) }
-          open.set(clip.id, source)
-        }
-        const next = await source.frames.next()
-        if (next.done) throw Error('No frame at ' + (t / US).toFixed(3) + ' s.')
-        layers.push({ image: next.value, visual: clip.visual })
+        if (layer.kind === 'dissolve') {
+          const outgoing = await picture(layer.outgoing, frame),
+            incoming = await picture(layer, frame)
+          layers.push({ outgoing, incoming, progress: layer.progress })
+        } else layers.push(await picture(layer, frame))
       }
       compose(ctx, layers, project.canvas)
       stage = 'Encoding video'

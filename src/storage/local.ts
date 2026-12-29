@@ -134,3 +134,17 @@ export async function deleteProject(id: string) {
   const dir = await mediaDir().catch(() => null)
   for (const key of unused) await dir?.removeEntry(key).catch(() => undefined)
 }
+
+const outputPrefix = 'frameforge-output-'
+const dayMs = 86_400_000
+/** Exports write to a temporary file. After a day it can only be left over from a closed or crashed tab. */
+export const isStaleOutput = (name: string, modified: number, now: number) =>
+  name.startsWith(outputPrefix) && now - modified > dayMs
+export async function removeStaleOutputs() {
+  const root = await navigator.storage.getDirectory()
+  for await (const [name, handle] of root.entries()) {
+    if (handle.kind !== 'file' || !name.startsWith(outputPrefix)) continue
+    const { lastModified } = await (handle as FileSystemFileHandle).getFile()
+    if (isStaleOutput(name, lastModified, Date.now())) await root.removeEntry(name)
+  }
+}

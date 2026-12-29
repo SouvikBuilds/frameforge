@@ -30,7 +30,7 @@ New folder. No existing project was changed. The plan and module boundaries are 
 
 ### Known limitations and pending verification
 
-* Chrome is the verified target. Safari initially failed export with an I/O error. After adjusting the small output buffer, the Safari retest was inconclusive. Firefox, VP8, MOV, long projects, cross-device JSON relinking, quota failure, sustained A/V sync and deployed hosting require more tests.
+* Chrome is the verified target. Safari initially failed export with an I/O error. A later harness run in Safari passed, see the last Phase 2 section. Firefox, VP8, MOV, long projects, cross-device JSON relinking, quota failure, sustained A/V sync and deployed hosting require more tests.
 * Playwright's Chrome subprocess aborted in the restricted shell. The separate browser harness passed. React Testing Library component coverage remains pending. Hardware performance and memory growth need profiling. Some dependency lock entries lack integrity metadata after offline assembly. Regenerate against the registry in a network-enabled checkout before public distribution.
 * Linear resampling, integer FPS, one primary video track and at most two source channels. Output size follows the first clip, with a 1920-pixel long-edge cap. No calibrated color management. Native preview can pause briefly when switching sources. The timeline strip repeats the source poster. There is no live waveform yet.
 * The first implementation uses custom native controls following the shadcn/ui pattern. Dedicated shadcn registry components, configurable shortcut mapping and a command palette remain future work. Browser storage can be evicted. Interrupted exports and undone imports may leave unreferenced local files. Multi-tab concurrent editing is unsupported.
@@ -68,7 +68,7 @@ New folder. No existing project was changed. The plan and module boundaries are 
 
 * **Preview colour differs from export.** The video element and WebCodecs convert colour differently in Chrome. On the test pattern the mean difference is about 9 to 10 of 255. It is largest for SD video without colour tags, which export reads as BT.709. The Phase 1 reference export has the same colours. Decoding the preview with WebCodecs (Phase 3) is the likely fix.
 * Playback still pauses briefly for all layers at a hard cut to another source or a source jump on one track. A layer entering after a gap on its track does not need that pause when it loaded in time.
-* Transform edits commit on Enter or blur. There are no on-canvas handles. The snap distance is fixed. Tracks cannot be renamed or reordered.
+* Transform edits commit on Enter or blur. There are no on-canvas handles.  Tracks cannot be renamed or reordered.
 * Many simultaneous large sources, long timelines, sustained A/V sync, memory use, relinking in a browser test, Safari and Firefox are untested for layers.
 * Phase 1 limits not mentioned here still apply.
 
@@ -110,10 +110,31 @@ New folder. No existing project was changed. The plan and module boundaries are 
 * Long audio files are decoded completely at import to draw the waveform. Import time for them was not measured.
 * The mix is limited at full scale, so loud overlapping tracks can distort. Lower the track gain. Clips have fades but no gain of their own. Sound that belongs to a video clip has no fades and no waveform.
 
-### Next milestone · Checkpoint C
+## Phase 2 · Cross-dissolve, snapping and storage complete in Chrome
 
-1. Adjustable snapping threshold. Bundled fonts, loaded before preview and export, if titles must look the same on every computer.
-2. One real cross-dissolve using source handles. Same-track clips cannot overlap, so model it as a transition between neighbours. This needs schema 5.
-3. Cleanup of stale `frameforge-output-*` files, clearer storage errors, then the Safari export error.
+### Implemented
+
+* Cross-dissolve between two touching clips on a video track, from the timeline toolbar or as seconds in the inspector. It is centred on the cut and plays real source from both clips. A clip without unused footage at the cut is shortened by just enough, and later clips on the track close up. The sound crossfades.
+* A dissolve is stored on the incoming clip as `{ fromId, us }`. It gets shorter when later edits remove its footage and stops when the clips no longer touch. Schema 5 adds it, with a migration and `project-v4.json` from the schema 4 code.
+* Preview uses two media elements per track. The idle one loads the next clip early.
+* Snapping distance: Off, Weak (4 px), Normal (8 px) or Strong (16 px), remembered in the browser.
+* Temporary export files older than a day are removed at startup. A full browser storage has its own message.
+
+### Verified
+
+* 59 unit tests, both builds and eight browser suites. See [docs/verification](docs/verification/README.md).
+* The single-page harness (`npm run test:browser-page`) passed in Chrome and Safari from a local server, including export cancel, MP4 export and validation. The earlier Safari I/O error did not occur.
+
+### Known limitations
+
+* In Safari only the harness was run: one track and MP4. Dissolves, layers, titles, audio tracks and WebM are untested there, and so is opening `FrameForge.html` as a file.
+* The full-storage message was not triggered by a real full disk.
+* The snapping choice was tested for being remembered. Each distance was not measured by dragging.
+* A dissolve is a whole number of frames on each side of the cut, so its length can be slightly less than requested. Dissolves apply to video tracks only, not titles or audio clips.
+
+### Next milestone
+
+1. Bundled fonts, loaded before preview and export, if titles must look the same on every computer.
+2. The untested Safari cases above.
 
 Later phases continue in the order given in CLAUDE_HANDOFF.md. Phase 8 cloud work requires an explicit request.

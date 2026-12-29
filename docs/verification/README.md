@@ -57,3 +57,11 @@ Same browser, date and commands. A video with a 500 Hz tone, a stereo MP3 at 48 
 [audio.mp4](audio.mp4) and [audio.webm](audio.webm) were decoded. Each tone had its expected level and channel, the fades were at half level at their midpoints, and the voice started and ended within 30 ms of its edges. A separate export with the voice soloed had no other sound.
 
 The sound reaching the speakers was measured during preview playback. The voice was heard only inside its clip, at the level of the video sound, and the music was 12 dB lower. That is the expected value, because of its gain and because the meter averages both channels. Waveforms were present after a reload.
+
+# Phase 2 verification · Cross-dissolve
+
+Two three-second clips whose brightness changes by one level per frame, with 500 Hz and 1200 Hz tones, joined by a one-second dissolve.
+
+[dissolve.mp4](dissolve.mp4) and [dissolve.webm](dissolve.webm) were decoded. All 120 frames were within 1.5 of 255 levels of the expected blend. At the middle of the dissolve each tone was at half level. The second tone was silent before the dissolve and the first after it.
+
+Preview was within 6 levels at nine frames, including both edges and the middle, before and after a reload. During playback the longest time without a new frame was 51 ms, against 57 ms for a plain cut.

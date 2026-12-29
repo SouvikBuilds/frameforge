@@ -46,13 +46,18 @@ const visualSchema = z
     crop: z.strictObject({ left: fraction, top: fraction, right: fraction, bottom: fraction }),
   })
   .refine((v) => v.crop.left + v.crop.right < 1 && v.crop.top + v.crop.bottom < 1, 'Crop hides the picture')
-const clipSchema = z.strictObject({
+const oldClip = {
   id,
   assetId: id,
   startUs: time,
   inUs: time,
   outUs: time,
   visual: visualSchema,
+}
+const clipSchema = z.strictObject({
+  ...oldClip,
+  // A cross-dissolve from the clip in front. It applies only while that clip still ends at this start.
+  dissolve: z.strictObject({ fromId: id, us: z.int().positive().max(20_000_000) }).nullable(),
 })
 const animationSchema = z.strictObject({
   type: z.enum(['none', 'fade', 'slide', 'zoom']),
@@ -72,14 +77,16 @@ const titleSchema = z.strictObject({
 })
 const titleClipSchema = z.strictObject({ id, startUs: time, durationUs: time.positive(), title: titleSchema })
 const trackHeader = { id, name: label, visible: z.boolean(), locked: z.boolean() }
-const videoTrackSchema = z.strictObject({
+const oldVideoTrack = {
   ...trackHeader,
   type: z.literal('video'),
   muted: z.boolean(),
   solo: z.boolean(),
   gain: z.number().min(0).max(2),
-  clips: z.array(clipSchema),
-})
+}
+const videoTrackSchema = z.strictObject({ ...oldVideoTrack, clips: z.array(clipSchema) })
+// Before schema 5 video clips had no dissolve.
+const oldVideoTrackSchema = z.strictObject({ ...oldVideoTrack, clips: z.array(z.strictObject(oldClip)) })
 const titleTrackSchema = z.strictObject({
   ...trackHeader,
   type: z.literal('title'),
@@ -124,7 +131,7 @@ const header = {
 const oldAssets = z.array(oldAssetSchema).max(2000)
 const schema = z
   .strictObject({
-    schemaVersion: z.literal(4),
+    schemaVersion: z.literal(5),
     ...header,
     assets: z.array(assetSchema).max(2000),
     sequence: z.strictObject({
@@ -282,7 +289,7 @@ function upgrade0(value: unknown) {
 // Schema 2 had video tracks only. They are unchanged in schema 3.
 function upgrade2(value: unknown) {
   const old = z
-    .object({ sequence: z.object({ tracks: z.array(videoTrackSchema) }).loose() })
+    .object({ sequence: z.object({ tracks: z.array(oldVideoTrackSchema) }).loose() })
     .loose()
     .parse(value)
   return { ...old, schemaVersion: 3 }
@@ -293,14 +300,26 @@ function upgrade3(value: unknown) {
     .object({
       assets: oldAssets,
       sequence: z
-        .object({ tracks: z.array(z.discriminatedUnion('type', [videoTrackSchema, titleTrackSchema])) })
+        .object({ tracks: z.array(z.discriminatedUnion('type', [oldVideoTrackSchema, titleTrackSchema])) })
         .loose(),
     })
     .loose()
     .parse(value)
   return { ...old, schemaVersion: 4, assets: old.assets.map((a) => ({ kind: 'video', ...a })) }
 }
-export const schemaVersion = 4
+// Schema 5 added cross-dissolves.
+function upgrade4(value: unknown) {
+  const track = z.discriminatedUnion('type', [oldVideoTrackSchema, titleTrackSchema, audioTrackSchema])
+  const old = z
+    .object({ sequence: z.object({ tracks: z.array(track) }).loose() })
+    .loose()
+    .parse(value)
+  const tracks = old.sequence.tracks.map((t) =>
+    t.type === 'video' ? { ...t, clips: t.clips.map((c) => ({ ...c, dissolve: null })) } : t,
+  )
+  return { ...old, schemaVersion: 5, sequence: { ...old.sequence, tracks } }
+}
+export const schemaVersion = 5
 export const versionOf = (value: unknown) => z.object({ schemaVersion: z.int() }).parse(value).schemaVersion
 export function readProject(value: unknown): Project {
   const version = versionOf(value)
@@ -310,6 +329,7 @@ export function readProject(value: unknown): Project {
   if (version < 2) current = upgrade1(current)
   if (version < 3) current = upgrade2(current)
   if (version < 4) current = upgrade3(current)
+  if (version < 5) current = upgrade4(current)
   return schema.parse(current)
 }
 export const uid = () => crypto.randomUUID()

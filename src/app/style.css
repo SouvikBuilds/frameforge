@@ -1014,6 +1014,27 @@ dialog small {
   outline-offset: -2px;
   z-index: 1;
 }
+.dissolve {
+  position: absolute;
+  inset-block: 5px;
+  z-index: 1;
+  pointer-events: none;
+  border: 1px solid #ffffffb0;
+  border-radius: 4px;
+  background: linear-gradient(to bottom right, #0000 49%, #ffffffb0 49% 51%, #0000 51%), #ffffff26;
+}
+.snap {
+  gap: 4px;
+  color: #c0c5ce;
+  margin-right: 6px;
+}
+.snap select {
+  background: transparent;
+  font-size: 12px;
+}
+.snap option {
+  background: var(--panel);
+}
 .clip.title-clip {
   border-color: #b48be0;
   background: #56407a;

@@ -2,7 +2,9 @@ import { useRef, useState, useLayoutEffect, type PointerEvent } from 'react'
 import {
   Scissors,
   Trash2,
+  Blend,
   Copy,
+  Magnet,
   ZoomIn,
   ZoomOut,
   Maximize2,
@@ -26,9 +28,11 @@ import {
 } from 'lucide-react'
 import { Button } from '../ui/button'
 import {
+  addDissolve,
   addTitle,
   change,
   cut,
+  dissolveTarget,
   duplicate,
   erase,
   move,
@@ -61,7 +65,21 @@ import { media } from '../../engine/media/library'
 import { drop } from '../media/Library'
 import { useClock } from '../../hooks/useClock'
 
-const snapPixels = 8
+const snapKey = 'frameforge-snap'
+const snapChoices = [
+  [0, 'Off'],
+  [4, 'Weak'],
+  [8, 'Normal'],
+  [16, 'Strong'],
+] as const
+function savedSnap() {
+  try {
+    const value = localStorage.getItem(snapKey)
+    return snapChoices.find(([n]) => String(n) === value)?.[0] ?? 8
+  } catch {
+    return 8
+  }
+}
 type Drag = { id: string; trackId: string; start: number }
 type Zoom = { zoom: number; setZoom: (value: number) => void }
 export function Timeline({ zoom, setZoom }: Zoom) {
@@ -73,6 +91,7 @@ export function Timeline({ zoom, setZoom }: Zoom) {
     lane = active && t.lanes[active.trackIndex],
     fixed = !lane || lane.track.locked
   const [drag, dragTo] = useState<Drag | null>(null)
+  const [snapPixels, setSnap] = useState<number>(savedSnap)
   const [view, setView] = useState({ left: 0, top: 0, width: 900 })
   const [over, hover] = useState(false)
   const scroller = useRef<HTMLDivElement>(null)
@@ -235,6 +254,9 @@ export function Timeline({ zoom, setZoom }: Zoom) {
         <Button title="Delete clip (Backspace)" disabled={fixed} onClick={() => erase()}>
           <Trash2 />
         </Button>
+        <Button title="Add cross-dissolve" disabled={!dissolveTarget()} onClick={addDissolve}>
+          <Blend />
+        </Button>
         <div className="divider" />
         <Button title="Move clip earlier" disabled={fixed || index < 1} onClick={() => move(index - 1)}>
           <ChevronFirst />
@@ -247,6 +269,27 @@ export function Timeline({ zoom, setZoom }: Zoom) {
           <ChevronLast />
         </Button>
         <div className="flex-1" />
+        <label className="snap row" title="Snapping distance. Hold Alt while dragging to ignore it.">
+          <Magnet />
+          <select
+            aria-label="Snapping"
+            value={snapPixels}
+            onChange={(e) => {
+              setSnap(+e.target.value)
+              try {
+                localStorage.setItem(snapKey, e.target.value)
+              } catch {
+                // The choice still applies to this session.
+              }
+            }}
+          >
+            {snapChoices.map(([n, name]) => (
+              <option key={n} value={n}>
+                {name}
+              </option>
+            ))}
+          </select>
+        </label>
         <Button title="Zoom out (−)" disabled={zoom <= -80} onClick={() => setZoom(zoom - 8)}>
           <ZoomOut />
         </Button>
@@ -329,7 +372,12 @@ export function Timeline({ zoom, setZoom }: Zoom) {
                 .slice(l.locate(from), l.locate(until) + 1)
                 .filter((s) => s.clip.id !== drag?.id)
               if (dragged && drag.trackId === l.track.id)
-                spans.push({ ...dragged, start: drag.start, end: drag.start + dragged.end - dragged.start })
+                spans.push({
+                  ...dragged,
+                  ...(dragged.kind === 'media' ? { lead: 0 } : {}),
+                  start: drag.start,
+                  end: drag.start + dragged.end - dragged.start,
+                } as Span)
               return (
                 <div
                   key={l.track.id}
@@ -358,6 +406,21 @@ export function Timeline({ zoom, setZoom }: Zoom) {
                       fps={fps}
                     />
                   ))}
+                  {spans.map(
+                    (span) =>
+                      span.kind === 'media' &&
+                      span.lead > 0 && (
+                        <div
+                          key={span.clip.id}
+                          className="dissolve"
+                          title="Cross-dissolve"
+                          style={{
+                            left: (span.from * pps) / US,
+                            width: Math.max(4, (2 * span.lead * pps) / US),
+                          }}
+                        />
+                      ),
+                  )}
                 </div>
               )
             })}

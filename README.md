@@ -24,6 +24,12 @@ Move the playhead and press **T**, or click **Title** in the timeline toolbar. T
 
 Import an audio file like a video. Click it to add it at the playhead, or drag it to an audio track. Drag its edges to trim. Select it to set fades in the inspector. With nothing selected, the inspector sets the gain of each track. The note button above the track names adds another audio track, so music and voice can overlap.
 
+### Cross-dissolve
+
+Select a clip that touches another clip on its track and click the overlapping circles in the timeline toolbar. The clips blend for one second, and so does their sound. Change the length under **Transition in** in the inspector, or set it to 0 to remove it. If a clip has no unused footage at the cut, it is shortened to make room.
+
+The magnet menu sets how strongly dragged clips snap.
+
 The keyboard icon lists shortcuts and browser API availability. The two panel buttons hide or reveal the side panels. Drag the horizontal divider to resize the timeline.
 
 ## Save and restore
@@ -50,7 +56,7 @@ Run commands from this directory. The static site build is **npm run build:web**
 | `npm run typecheck` | Strict TypeScript |
 | `npm run lint` | Oxlint |
 | `npm test` | Timeline, tracks, migration, history, mixer and layout unit tests |
-| `npm run test:e2e` | Six Playwright suites in installed Chrome (single track, layers, titles, audio, migration, gaps) with independently decoded exports. Run a full build first |
+| `npm run test:e2e` | Eight Playwright suites in installed Chrome (single track, layers, titles, audio, dissolve, storage, migration, gaps) with independently decoded exports. Run a full build first |
 | `npm run test:browser-page` | Generate an isolated test page in .test-results after a full build |
 | `npm run test:outputs` | Compare the saved verification files with the programmatically generated source |
 
