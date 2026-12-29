@@ -151,8 +151,29 @@ New folder. No existing project was changed. The plan and module boundaries are 
 * In Safari opened as a file, exports estimated above 8 MB were not tested. Layers and playback smoothness were not measured in Safari.
 * The picker needs an internet connection. Attributions in the collection are not checked, and it has no Bengali quotes.
 
+## Phase 3 and 4 · Color, movement and readable titles complete
+
+### Implemented
+
+* Color for each video clip: brightness, contrast, saturation, warmth, fade and vignette, with eight filter presets that only set those sliders. "Use on all video clips" copies the values. One WebGL 2 shader (`src/engine/renderer/grade.ts`) serves preview and export.
+* Movement for video clips and titles: steady change of zoom and position from the start of a clip to its end, with presets and editable values. A split keeps the movement unchanged.
+* Titles: shadow, outline, background box and a word by word entrance or exit. Quotes from the picker get a shadow.
+* Schema 7 with a migration and `project-v6.json`, a schema 6 document.
+
+### Verified
+
+* 73 unit tests, both builds and ten browser suites in Chrome. The effects suite checks filter colors against the formula, the size of a moving object, word timing and title styles, in preview and in exported MP4 files.
+* `npm run test:safari` with a filter and a shadow, from a server and from a file.
+* A 1080p clip at 30 fps on an Apple M2 played without a longer pause and exported in the same time with a filter and zoom as without.
+
+### Known limitations
+
+* Movement has one start and one end at constant speed. There are no keyframes in between and no easing.
+* The vignette follows the source picture, so with Fill part of it can lie outside the canvas.
+* Color is 8 bit and needs WebGL 2. Speed on slower computers and with 4K sources was not measured.
+
 ### Next milestone
 
-Phase 3 in CLAUDE_HANDOFF.md, one feature at a time.
+Automatic subtitles from speech (Phase 6). It needs a speech model that is downloaded on request and runs in the browser.
 
 Later phases continue in the order given in CLAUDE_HANDOFF.md. Phase 8 cloud work requires an explicit request.

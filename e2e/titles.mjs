@@ -37,7 +37,7 @@ try {
     if (text.includes('\n')) await page.getByLabel('Title text').fill(text)
     await page.getByLabel('Font').selectOption(font)
     await number('Size', size)
-    await page.getByLabel('Color').fill(color)
+    await page.getByLabel('Color', { exact: true }).fill(color)
     await byName('Align ' + align).click()
     await number('Position X', x)
     await number('Position Y', y)

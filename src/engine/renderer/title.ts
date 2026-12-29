@@ -1,6 +1,7 @@
 import { fonts } from '../../config/fonts'
-import type { Title } from '../../types/project'
+import type { Pose, Title } from '../../types/project'
 type Surface = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D
+export type TitleState = { title: Title; localUs: number; durationUs: number; pose: Pose }
 
 const boxWidth = 0.9
 const lineHeight = 1.2
@@ -40,13 +41,17 @@ const ease = (n: number) => 1 - (1 - n) ** 3
  * shorter than their sum, so an entrance always finishes before the exit starts.
  */
 export function animate(title: Title, localUs: number, durationUs: number) {
-  const state = { opacity: 1, shift: 0, scale: 1 }
+  const state = { opacity: 1, shift: 0, scale: 1, words: 1 }
   const { enter, exit } = title
   const wanted = (enter.type === 'none' ? 0 : enter.us) + (exit.type === 'none' ? 0 : exit.us)
   const fit = Math.min(1, durationUs / Math.max(1, wanted))
   const apply = ({ type, us }: Title['enter'], elapsed: number, direction: number) => {
     const length = us * fit
     if (type === 'none' || elapsed >= length) return
+    if (type === 'words') {
+      state.words = Math.min(state.words, Math.max(0, elapsed / length))
+      return
+    }
     const shown = ease(Math.max(0, elapsed / length))
     state.opacity *= shown
     if (type === 'slide') state.shift += direction * (1 - shown)
@@ -57,23 +62,99 @@ export function animate(title: Title, localUs: number, durationUs: number) {
   apply(exit, durationUs - localUs, -1)
   return state
 }
+/** Draws the first part of the words. The word at the edge is partly visible. */
+function drawWords(
+  ctx: Surface,
+  lines: string[],
+  x: number,
+  y: (i: number) => number,
+  shown: number,
+  stroke: boolean,
+) {
+  const put = (text: string, left: number, top: number) =>
+    stroke ? ctx.strokeText(text, left, top) : ctx.fillText(text, left, top)
+  if (shown >= 1) {
+    lines.forEach((line, i) => put(line, x, y(i)))
+    return
+  }
+  const count = lines.reduce((n, line) => n + (line.match(/\S+/g)?.length ?? 0), 0)
+  const { textAlign, globalAlpha } = ctx
+  let word = 0
+  lines.forEach((line, i) => {
+    const start =
+      x - { left: 0, center: 0.5, right: 1 }[textAlign as Title['align']] * ctx.measureText(line).width
+    ctx.textAlign = 'left'
+    for (const match of line.matchAll(/\S+/g)) {
+      ctx.globalAlpha = globalAlpha * Math.min(1, Math.max(0, shown * count - word++))
+      if (ctx.globalAlpha) put(match[0], start + ctx.measureText(line.slice(0, match.index)).width, y(i))
+    }
+    ctx.textAlign = textAlign
+  })
+  ctx.globalAlpha = globalAlpha
+}
+let layer: OffscreenCanvasRenderingContext2D | null = null
 /** Sizes and offsets are fractions of the canvas, so a title keeps its place at any resolution. */
-export function drawTitle(ctx: Surface, title: Title, localUs: number, durationUs: number) {
-  const { width: w, height: h } = ctx.canvas
-  const { opacity, shift, scale } = animate(title, localUs, durationUs)
-  if (opacity <= 0 || !title.text.trim()) return
+export function drawTitle(target: Surface, { title, localUs, durationUs, pose }: TitleState) {
+  const { width: w, height: h } = target.canvas
+  const { opacity, shift, scale: animated, words } = animate(title, localUs, durationUs)
+  if (opacity <= 0 || words <= 0 || !title.text.trim()) return
+  // Overlapping parts are drawn solid on their own surface first, so they fade as one.
+  const layered = title.outline > 0 || title.shadow > 0 || title.box > 0
+  if (layered && (layer?.canvas.width !== w || layer.canvas.height !== h))
+    layer = new OffscreenCanvas(w, h).getContext('2d')
+  const ctx = layered ? layer : target
+  if (!ctx) throw Error('Offscreen rendering unavailable.')
+  if (layered) ctx.clearRect(0, 0, w, h)
   const size = title.size * h,
-    font = fonts[title.font]
+    font = fonts[title.font],
+    scale = animated * pose.scale
   ctx.save()
   ctx.font = font.weight + ' ' + size + 'px ' + font.stack
   ctx.textBaseline = 'middle'
   ctx.textAlign = title.align
-  ctx.fillStyle = title.color
-  ctx.globalAlpha = opacity
+  if (!layered) ctx.globalAlpha = opacity
   const lines = wrap(title.text, boxWidth * w, (s) => ctx.measureText(s).width)
-  ctx.translate(w / 2 + title.x * w, h / 2 + title.y * h + shift * 0.08 * h)
+  ctx.translate(w / 2 + (title.x + pose.x) * w, h / 2 + (title.y + pose.y) * h + shift * 0.08 * h)
   ctx.scale(scale, scale)
-  const x = { left: -0.5, center: 0, right: 0.5 }[title.align] * boxWidth * w
-  lines.forEach((line, i) => ctx.fillText(line, x, (i - (lines.length - 1) / 2) * lineHeight * size))
+  const side = { left: -0.5, center: 0, right: 0.5 }[title.align]
+  const x = side * boxWidth * w
+  const y = (i: number) => (i - (lines.length - 1) / 2) * lineHeight * size
+  if (title.box > 0) {
+    const width = Math.max(...lines.map((line) => ctx.measureText(line).width)),
+      height = lines.length * lineHeight * size,
+      pad = 0.35 * size
+    ctx.globalAlpha = title.box * words
+    ctx.fillStyle = title.boxColor
+    ctx.beginPath()
+    ctx.roundRect(
+      x - (side + 0.5) * width - pad,
+      -height / 2 - pad / 2,
+      width + 2 * pad,
+      height + pad,
+      0.2 * size,
+    )
+    ctx.fill()
+    ctx.globalAlpha = 1
+  }
+  if (title.shadow > 0) {
+    // Canvas shadows ignore the current scale.
+    ctx.shadowColor = 'rgb(0 0 0 / ' + title.shadow + ')'
+    ctx.shadowBlur = 0.25 * size * scale
+    ctx.shadowOffsetY = 0.05 * size * scale
+  }
+  if (title.outline > 0) {
+    ctx.strokeStyle = title.outlineColor
+    ctx.lineJoin = 'round'
+    ctx.lineWidth = 2 * title.outline * size
+    drawWords(ctx, lines, x, y, words, true)
+    ctx.shadowColor = 'transparent'
+  }
+  ctx.fillStyle = title.color
+  drawWords(ctx, lines, x, y, words, false)
   ctx.restore()
+  if (!layered) return
+  target.save()
+  target.globalAlpha = opacity
+  target.drawImage(ctx.canvas, 0, 0)
+  target.restore()
 }

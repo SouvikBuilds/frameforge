@@ -63,5 +63,11 @@ export function quoteTitle({ content, author }: Quote, aspect: number) {
   const height = () => (Math.ceil((content.length * 0.56 * size) / (0.9 * aspect)) + 2) * 1.2 * size
   while (size > 0.02 && height() > share) size -= 0.0025
   const words = content.split(/\s+/).length
-  return { text, size, font: 'playfair' as const, durationUs: Math.max(4, Math.ceil(words / 2.5) + 1) * 1e6 }
+  return {
+    text,
+    size,
+    font: 'playfair' as const,
+    shadow: 0.6,
+    durationUs: Math.max(4, Math.ceil(words / 2.5) + 1) * 1e6,
+  }
 }

@@ -1,12 +1,30 @@
-import type { Project, Title, Visual } from '../../types/project'
-import { drawTitle } from './title'
+import type { Clip, Look, Project, TitleClip, Visual } from '../../types/project'
+import { poseAt } from '../timeline'
+import { grade, isPlain } from './grade'
+import { drawTitle, type TitleState } from './title'
 type Surface = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D
 type Picture = HTMLVideoElement | HTMLCanvasElement | OffscreenCanvas
-type Shown = { image: Picture; visual: Visual }
-export type Drawable =
-  | Shown
-  | { outgoing: Shown; incoming: Shown; progress: number }
-  | { title: Title; localUs: number; durationUs: number }
+type Shown = { image: Picture; visual: Visual; look: Look }
+export type Drawable = Shown | { outgoing: Shown; incoming: Shown; progress: number } | TitleState
+
+/** A clip's picture as it looks at a timeline time. */
+export function shownAt(image: Picture, clip: Clip, t: number): Shown {
+  const { visual, look } = clip,
+    pose = poseAt(clip, t)
+  const moved = {
+    ...visual,
+    scale: visual.scale * pose.scale,
+    x: visual.x + pose.x,
+    y: visual.y + pose.y,
+  }
+  return { image, visual: moved, look }
+}
+export const titleAt = (clip: TitleClip, t: number): TitleState => ({
+  title: clip.title,
+  localUs: t - clip.startUs,
+  durationUs: clip.durationUs,
+  pose: poseAt(clip, t),
+})
 
 /**
  * Places a source on the canvas. The crop masks the fitted picture without rescaling it. Scale and
@@ -28,18 +46,19 @@ export function place(width: number, height: number, v: Visual, w: number, h: nu
     target: { x: (left - v.anchorX) * dw, y: (top - v.anchorY) * dh, w: keepX * dw, h: keepY * dh },
   }
 }
-function drawPicture(ctx: Surface, { image, visual }: Shown, level = 1) {
+function drawPicture(ctx: Surface, { image, visual, look }: Shown, level = 1) {
   const { width: w, height: h } = ctx.canvas
   const width = 'videoWidth' in image ? image.videoWidth : image.width
   const height = 'videoHeight' in image ? image.videoHeight : image.height
   if (!width || !height || !(visual.opacity * level)) return
   const { pivot, angle, scale, source: s, target: d } = place(width, height, visual, w, h)
+  const picture = isPlain(look) ? image : grade(image, width, height, look)
   ctx.save()
   ctx.globalAlpha = visual.opacity * level
   ctx.translate(pivot.x, pivot.y)
   ctx.rotate(angle)
   ctx.scale(scale, scale)
-  ctx.drawImage(image, s.x, s.y, s.w, s.h, d.x, d.y, d.w, d.h)
+  ctx.drawImage(picture, s.x, s.y, s.w, s.h, d.x, d.y, d.w, d.h)
   ctx.restore()
 }
 let scratch: OffscreenCanvasRenderingContext2D | null = null
@@ -64,7 +83,7 @@ export function compose(ctx: Surface, layers: readonly Drawable[], settings: Pro
   ctx.fillStyle = settings.background
   ctx.fillRect(0, 0, ctx.canvas.width, ctx.canvas.height)
   for (const layer of layers) {
-    if ('title' in layer) drawTitle(ctx, layer.title, layer.localUs, layer.durationUs)
+    if ('title' in layer) drawTitle(ctx, layer)
     else if ('outgoing' in layer) drawDissolve(ctx, layer.outgoing, layer.incoming, layer.progress)
     else drawPicture(ctx, layer)
   }

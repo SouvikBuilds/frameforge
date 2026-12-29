@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { newLook } from '../config/effects'
 import { fontIds } from '../config/fonts'
 
 const id = z.uuid()
@@ -54,28 +55,57 @@ const oldClip = {
   outUs: time,
   visual: visualSchema,
 }
-const clipSchema = z.strictObject({
+const amount = z.number().min(-1).max(1)
+const lookSchema = z.strictObject({
+  brightness: amount,
+  contrast: amount,
+  saturation: amount,
+  warmth: amount,
+  fade: fraction,
+  vignette: fraction,
+})
+// Relative to the clip's own scale and position. Offsets are fractions of the canvas.
+const poseSchema = z.strictObject({
+  scale: z.number().min(0.05).max(20),
+  x: z.number().min(-10).max(10),
+  y: z.number().min(-10).max(10),
+})
+/** Steady movement from the start of a clip to its end. */
+const motionSchema = z.strictObject({ from: poseSchema, to: poseSchema }).nullable()
+const joinedClip = {
   ...oldClip,
   // A cross-dissolve from the clip in front. It applies only while that clip still ends at this start.
   dissolve: z.strictObject({ fromId: id, us: z.int().positive().max(20_000_000) }).nullable(),
-})
+}
+const clipSchema = z.strictObject({ ...joinedClip, look: lookSchema, motion: motionSchema })
 const animationSchema = z.strictObject({
-  type: z.enum(['none', 'fade', 'slide', 'zoom']),
+  type: z.enum(['none', 'fade', 'slide', 'zoom', 'words']),
   us: z.int().min(0).max(10_000_000),
 })
-const titleSchema = z.strictObject({
+const color = z.string().regex(/^#[0-9a-f]{6}$/)
+const oldTitle = {
   text: z.string().max(2000),
   font: z.enum(fontIds),
   // Font height and offsets from the centre are fractions of the canvas.
   size: z.number().min(0.01).max(1),
-  color: z.string().regex(/^#[0-9a-f]{6}$/),
+  color,
   align: z.enum(['left', 'center', 'right']),
   x: z.number().min(-2).max(2),
   y: z.number().min(-2).max(2),
   enter: animationSchema,
   exit: animationSchema,
+}
+const titleSchema = z.strictObject({
+  ...oldTitle,
+  outlineColor: color,
+  // Part of the font size.
+  outline: z.number().min(0).max(0.3),
+  shadow: fraction,
+  boxColor: color,
+  box: fraction,
 })
-const titleClipSchema = z.strictObject({ id, startUs: time, durationUs: time.positive(), title: titleSchema })
+const oldTitleClip = { id, startUs: time, durationUs: time.positive() }
+const titleClipSchema = z.strictObject({ ...oldTitleClip, title: titleSchema, motion: motionSchema })
 const trackHeader = { id, name: label, visible: z.boolean(), locked: z.boolean() }
 const oldVideoTrack = {
   ...trackHeader,
@@ -87,6 +117,16 @@ const oldVideoTrack = {
 const videoTrackSchema = z.strictObject({ ...oldVideoTrack, clips: z.array(clipSchema) })
 // Before schema 5 video clips had no dissolve.
 const oldVideoTrackSchema = z.strictObject({ ...oldVideoTrack, clips: z.array(z.strictObject(oldClip)) })
+// Before schema 7 clips had no color adjustments or movement, and titles no outline, shadow or box.
+const joinedVideoTrackSchema = z.strictObject({
+  ...oldVideoTrack,
+  clips: z.array(z.strictObject(joinedClip)),
+})
+const oldTitleTrackSchema = z.strictObject({
+  ...trackHeader,
+  type: z.literal('title'),
+  clips: z.array(z.strictObject({ ...oldTitleClip, title: z.strictObject(oldTitle) })),
+})
 const titleTrackSchema = z.strictObject({
   ...trackHeader,
   type: z.literal('title'),
@@ -131,7 +171,7 @@ const header = {
 const oldAssets = z.array(oldAssetSchema).max(2000)
 const schema = z
   .strictObject({
-    schemaVersion: z.literal(6),
+    schemaVersion: z.literal(7),
     ...header,
     assets: z.array(assetSchema).max(2000),
     sequence: z.strictObject({
@@ -183,6 +223,9 @@ export type AudioTrack = z.infer<typeof audioTrackSchema>
 export type AudioClip = z.infer<typeof audioClipSchema>
 export type Track = VideoTrack | TitleTrack | AudioTrack
 export type Visual = z.infer<typeof visualSchema>
+export type Look = z.infer<typeof lookSchema>
+export type Pose = z.infer<typeof poseSchema>
+export type Motion = z.infer<typeof motionSchema>
 export type Asset = z.infer<typeof assetSchema>
 export type VideoAsset = z.infer<typeof videoAssetSchema>
 export type AudioAsset = z.infer<typeof audioAssetSchema>
@@ -198,6 +241,7 @@ export const newVisual = (): Visual => ({
   opacity: 1,
   crop: { left: 0, top: 0, right: 0, bottom: 0 },
 })
+const plainText = { outlineColor: '#000000', outline: 0, shadow: 0, boxColor: '#000000', box: 0 }
 export const newTitle = (): Title => ({
   text: 'Your title here',
   font: 'sans',
@@ -208,6 +252,7 @@ export const newTitle = (): Title => ({
   y: 0,
   enter: { type: 'fade', us: 500_000 },
   exit: { type: 'fade', us: 500_000 },
+  ...plainText,
 })
 export const newTitleTrack = (name: string): TitleTrack => ({
   id: uid(),
@@ -300,7 +345,7 @@ function upgrade3(value: unknown) {
     .object({
       assets: oldAssets,
       sequence: z
-        .object({ tracks: z.array(z.discriminatedUnion('type', [oldVideoTrackSchema, titleTrackSchema])) })
+        .object({ tracks: z.array(z.discriminatedUnion('type', [oldVideoTrackSchema, oldTitleTrackSchema])) })
         .loose(),
     })
     .loose()
@@ -309,7 +354,7 @@ function upgrade3(value: unknown) {
 }
 // Schema 5 added cross-dissolves.
 function upgrade4(value: unknown) {
-  const track = z.discriminatedUnion('type', [oldVideoTrackSchema, titleTrackSchema, audioTrackSchema])
+  const track = z.discriminatedUnion('type', [oldVideoTrackSchema, oldTitleTrackSchema, audioTrackSchema])
   const old = z
     .object({ sequence: z.object({ tracks: z.array(track) }).loose() })
     .loose()
@@ -321,7 +366,26 @@ function upgrade4(value: unknown) {
 }
 // Schema 6 added the bundled title fonts. Older versions cannot read a title that uses one.
 const upgrade5 = (value: unknown) => ({ ...z.looseObject({}).parse(value), schemaVersion: 6 })
-export const schemaVersion = 6
+// Schema 7 added color, movement and title styles.
+function upgrade6(value: unknown) {
+  const track = z.discriminatedUnion('type', [joinedVideoTrackSchema, oldTitleTrackSchema, audioTrackSchema])
+  const old = z
+    .object({ sequence: z.object({ tracks: z.array(track) }).loose() })
+    .loose()
+    .parse(value)
+  const tracks = old.sequence.tracks.map((t) => {
+    if (t.type === 'video')
+      return { ...t, clips: t.clips.map((c) => ({ ...c, look: newLook(), motion: null })) }
+    if (t.type === 'title')
+      return {
+        ...t,
+        clips: t.clips.map((c) => ({ ...c, title: { ...c.title, ...plainText }, motion: null })),
+      }
+    return t
+  })
+  return { ...old, schemaVersion: 7, sequence: { ...old.sequence, tracks } }
+}
+export const schemaVersion = 7
 export const versionOf = (value: unknown) => z.object({ schemaVersion: z.int() }).parse(value).schemaVersion
 export function readProject(value: unknown): Project {
   const version = versionOf(value)
@@ -333,6 +397,7 @@ export function readProject(value: unknown): Project {
   if (version < 4) current = upgrade3(current)
   if (version < 5) current = upgrade4(current)
   if (version < 6) current = upgrade5(current)
+  if (version < 7) current = upgrade6(current)
   return schema.parse(current)
 }
 export const uid = () => crypto.randomUUID()

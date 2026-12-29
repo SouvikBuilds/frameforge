@@ -3,6 +3,9 @@ import type {
   AudioClip,
   AudioTrack,
   Clip,
+  Look,
+  Motion,
+  Pose,
   Project,
   Title,
   TitleClip,
@@ -20,6 +23,7 @@ import {
   newVisual,
   uid,
 } from '../../types/project'
+import { newLook } from '../../config/effects'
 
 export const US = 1_000_000
 export const frameUs = (frame: number, fps: number) => Math.round((frame * US) / fps)
@@ -39,6 +43,15 @@ export function timecode(t: number, fps: number) {
     .join(':')
 }
 export const clipEnd = (c: AnyClip) => c.startUs + duration(c)
+const still: Pose = { scale: 1, x: 0, y: 0 }
+/** Movement of a clip at t. It goes on at the same speed in the parts of a dissolve outside the clip. */
+export function poseAt(clip: Clip | TitleClip, t: number): Pose {
+  if (!clip.motion) return still
+  const { from, to } = clip.motion
+  const progress = (t - clip.startUs) / duration(clip)
+  const mix = (key: keyof Pose) => from[key] + (to[key] - from[key]) * progress
+  return { scale: Math.max(0.05, mix('scale')), x: mix('x'), y: mix('y') }
+}
 type Assets = Map<string, Asset>
 // Mute always wins. A solo on any track silences the tracks without one.
 const heard = (track: VideoTrack | AudioTrack, soloed: boolean) => !track.muted && (!soloed || track.solo)
@@ -304,7 +317,13 @@ const copyOf = (clip: AnyClip): AnyClip =>
   'fadeInUs' in clip
     ? { ...clip, id: uid() }
     : 'assetId' in clip
-      ? { ...clip, id: uid(), dissolve: null, visual: { ...clip.visual, crop: { ...clip.visual.crop } } }
+      ? {
+          ...clip,
+          id: uid(),
+          dissolve: null,
+          visual: { ...clip.visual, crop: { ...clip.visual.crop } },
+          look: { ...clip.look },
+        }
       : {
           ...clip,
           id: uid(),
@@ -336,6 +355,8 @@ export function append(p: Project, assetId: string, trackId?: string, at?: numbe
     outUs: asset.duration,
     visual: newVisual(),
     dissolve: null,
+    look: newLook(),
+    motion: null,
   }
   insert(track.clips, clip)
   return clip.id
@@ -345,6 +366,13 @@ export function split(p: Project, id: string, offset: number) {
   if (!at || offset <= 0 || offset >= duration(at.clip) || !Number.isInteger(offset)) return
   const { clips, index, clip } = at
   const next = copyOf(clip)
+  if ('motion' in clip && 'motion' in next && clip.motion) {
+    // Both parts together move exactly as before.
+    const { from, to } = clip.motion
+    const middle = poseAt(clip, clip.startUs + offset)
+    clip.motion = { from, to: middle }
+    next.motion = { from: { ...middle }, to }
+  }
   next.startUs = clip.startUs + offset
   if ('assetId' in clip && 'assetId' in next) clip.outUs = next.inUs = clip.inUs + offset
   else if ('title' in clip && 'title' in next) {
@@ -459,6 +487,19 @@ export function setVisual(p: Project, id: string, patch: Partial<Visual>) {
   const at = editableVideo(p, id)
   if (at) Object.assign(at.clip.visual, patch)
 }
+export function setLook(p: Project, id: string, patch: Partial<Look>) {
+  const at = editableVideo(p, id)
+  if (at) Object.assign(at.clip.look, patch)
+}
+/** Gives every video clip on unlocked tracks the same look. */
+export function setAllLooks(p: Project, look: Look) {
+  for (const track of p.sequence.tracks)
+    if (track.type === 'video' && !track.locked) for (const clip of track.clips) clip.look = { ...look }
+}
+export function setMotion(p: Project, id: string, motion: Motion) {
+  const at = editable(p, id)
+  if (at && 'motion' in at.clip) at.clip.motion = motion && { from: { ...motion.from }, to: { ...motion.to } }
+}
 const titleUs = 4 * US
 /** The requested track when it is usable, else the first unlocked one, else a new one. */
 function openClips(p: Project, type: 'title' | 'audio', trackId?: string): AnyClip[] {
@@ -477,7 +518,7 @@ export function addTitle(
 ) {
   const clips = openClips(p, 'title', trackId)
   const startUs = freeStart(clips, durationUs, wanted)
-  const clip: TitleClip = { id: uid(), startUs, durationUs, title: { ...newTitle(), ...style } }
+  const clip: TitleClip = { id: uid(), startUs, durationUs, title: { ...newTitle(), ...style }, motion: null }
   insert(clips, clip)
   return clip.id
 }

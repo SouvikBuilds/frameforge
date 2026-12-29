@@ -9,6 +9,8 @@ import {
   Info,
   Move,
   Blend,
+  Palette,
+  ZoomIn,
   Sparkles,
   Music,
   Type,
@@ -23,7 +25,10 @@ import {
   hasJoin,
   relocate,
   setDissolve,
+  setAllLooks,
   setFades,
+  setLook,
+  setMotion,
   setTitle,
   moveEdge,
   timecode,
@@ -37,7 +42,8 @@ import {
   type TitleSpan,
 } from '../../engine/timeline'
 import { fontIds, fonts, type FontId } from '../../config/fonts'
-import { newVisual, type Project, type Title, type Visual } from '../../types/project'
+import { clipMoves, looks, nameOf, titleMoves } from '../../config/effects'
+import { newVisual, type Look, type Motion, type Project, type Title, type Visual } from '../../types/project'
 function Field({ label, value }: { label: string; value: string }) {
   return (
     <div className="field">
@@ -316,6 +322,8 @@ function ClipPanel({
           </p>
         </div>
       )}
+      <LookPanel id={clip.id} look={clip.look} locked={locked} />
+      <MotionPanel id={clip.id} motion={clip.motion} moves={clipMoves} canvas={canvas} locked={locked} />
       <TransformPanel id={clip.id} visual={clip.visual} canvas={canvas} locked={locked} />
       <div className="group">
         <h3>Source details</h3>
@@ -406,8 +414,180 @@ const animations: Record<Title['enter']['type'], string> = {
   fade: 'Fade',
   slide: 'Slide up',
   zoom: 'Zoom',
+  words: 'Word by word',
 }
 type TitleProps = { span: TitleSpan; canvas: Project['canvas']; locked: boolean }
+type SliderProps = {
+  label: string
+  value: number
+  min: number
+  max: number
+  disabled: boolean
+  /** Starts a new undo step. */
+  begin: () => void
+  change: (value: number) => void
+}
+function SliderField({ label, value, min, max, disabled, begin, change }: SliderProps) {
+  const shown = Math.round(value)
+  return (
+    <label className="field slider">
+      <span>{label}</span>
+      <input
+        type="range"
+        aria-label={label}
+        min={min}
+        max={max}
+        disabled={disabled}
+        value={shown}
+        onPointerDown={begin}
+        onFocus={begin}
+        onChange={(e) => change(+e.target.value)}
+      />
+      <b>{shown}</b>
+    </label>
+  )
+}
+const sliders = [
+  ['brightness', 'Brightness', -100],
+  ['contrast', 'Contrast', -100],
+  ['saturation', 'Saturation', -100],
+  ['warmth', 'Warmth', -100],
+  ['fade', 'Fade', 0],
+  ['vignette', 'Vignette', 0],
+] as const
+function LookPanel({ id, look, locked }: { id: string; look: Look; locked: boolean }) {
+  const visit = useRef(0)
+  const filter = nameOf(looks, look)
+  return (
+    <div className="group">
+      <div className="row justify-between">
+        <h3>
+          <Palette />
+          Color
+        </h3>
+        <Button
+          title="Reset color"
+          disabled={locked || filter === 'None'}
+          onClick={() => change((p) => setLook(p, id, looks.None!))}
+        >
+          <RotateCcw />
+        </Button>
+      </div>
+      <div className="field">
+        <label htmlFor="filter">Filter</label>
+        <select
+          id="filter"
+          disabled={locked}
+          value={filter ?? ''}
+          onChange={(e) => change((p) => setLook(p, id, looks[e.target.value]!))}
+        >
+          {!filter && (
+            <option value="" disabled>
+              Custom
+            </option>
+          )}
+          {Object.keys(looks).map((name) => (
+            <option key={name}>{name}</option>
+          ))}
+        </select>
+      </div>
+      {sliders.map(([key, label, min]) => (
+        <SliderField
+          key={key}
+          label={label}
+          min={min}
+          max={100}
+          disabled={locked}
+          value={look[key] * 100}
+          begin={() => {
+            visit.current = Date.now()
+          }}
+          change={(n) => change((p) => setLook(p, id, { [key]: n / 100 }), key + id + visit.current)}
+        />
+      ))}
+      <Button
+        size="md"
+        variant="outline"
+        disabled={locked}
+        onClick={() => change((p) => setAllLooks(p, look))}
+      >
+        Use on all video clips
+      </Button>
+    </div>
+  )
+}
+type MotionProps = {
+  id: string
+  motion: Motion
+  moves: Record<string, NonNullable<Motion>>
+  canvas: Project['canvas']
+  locked: boolean
+}
+function MotionPanel({ id, motion, moves, canvas, locked }: MotionProps) {
+  const set = (value: Motion) => change((p) => setMotion(p, id, value))
+  const name = motion && nameOf(moves, motion)
+  return (
+    <div className="group">
+      <h3>
+        <ZoomIn />
+        Movement
+      </h3>
+      <div className="field">
+        <label htmlFor="movement">Movement</label>
+        <select
+          id="movement"
+          disabled={locked}
+          value={motion ? (name ?? 'custom') : ''}
+          onChange={(e) => set(moves[e.target.value] ?? null)}
+        >
+          <option value="">None</option>
+          {Object.keys(moves).map((move) => (
+            <option key={move}>{move}</option>
+          ))}
+          {motion && !name && (
+            <option value="custom" disabled>
+              Custom
+            </option>
+          )}
+        </select>
+      </div>
+      {motion &&
+        (['from', 'to'] as const).map((side) => {
+          const label = side === 'from' ? 'Start' : 'End',
+            pose = motion[side]
+          const put = (patch: Partial<typeof pose>) => set({ ...motion, [side]: { ...pose, ...patch } })
+          return (
+            <div key={side}>
+              <NumberField
+                label={label + ' zoom'}
+                unit="%"
+                min={5}
+                max={2000}
+                disabled={locked}
+                value={pose.scale * 100}
+                commit={(n) => put({ scale: n / 100 })}
+              />
+              {(['x', 'y'] as const).map((axis) => {
+                const size = axis === 'x' ? canvas.width : canvas.height
+                return (
+                  <NumberField
+                    key={axis}
+                    label={label + ' offset ' + axis.toUpperCase()}
+                    unit="px"
+                    min={-10 * size}
+                    max={10 * size}
+                    disabled={locked}
+                    value={pose[axis] * size}
+                    commit={(n) => put({ [axis]: n / size })}
+                  />
+                )
+              })}
+            </div>
+          )
+        })}
+    </div>
+  )
+}
 function TitlePanel({ span, canvas, locked }: TitleProps) {
   const { id, title } = span.clip
   // Typing in one visit to the field, or one pass over the color picker, is one undo step.
@@ -535,6 +715,52 @@ function TitlePanel({ span, canvas, locked }: TitleProps) {
           )
         })}
       </div>
+      <div className="group">
+        <h3>
+          <Type />
+          Readability
+        </h3>
+        {(
+          [
+            ['shadow', 'Shadow', 100],
+            ['outline', 'Outline', 30],
+            ['box', 'Background box', 100],
+          ] as const
+        ).map(([key, label, max]) => (
+          <SliderField
+            key={key}
+            label={label}
+            min={0}
+            max={max}
+            disabled={locked}
+            value={title[key] * 100}
+            begin={begin}
+            change={(n) => set({ [key]: n / 100 }, key)}
+          />
+        ))}
+        {(
+          [
+            ['outlineColor', 'Outline color', title.outline],
+            ['boxColor', 'Box color', title.box],
+          ] as const
+        ).map(
+          ([key, label, used]) =>
+            used > 0 && (
+              <div className="field" key={key}>
+                <label htmlFor={key}>{label}</label>
+                <input
+                  id={key}
+                  type="color"
+                  disabled={locked}
+                  value={title[key]}
+                  onFocus={begin}
+                  onChange={(e) => set({ [key]: e.target.value.toLowerCase() }, key)}
+                />
+              </div>
+            ),
+        )}
+      </div>
+      <MotionPanel id={id} motion={span.clip.motion} moves={titleMoves} canvas={canvas} locked={locked} />
       <div className="group">
         <h3>
           <Sparkles />

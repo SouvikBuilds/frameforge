@@ -1,4 +1,4 @@
-import { compose, type Drawable } from '../renderer/compose'
+import { compose, shownAt, titleAt, type Drawable } from '../renderer/compose'
 import {
   clamp,
   compile,
@@ -207,15 +207,13 @@ export class Player {
       if (!lane.visible) return []
       if (lane.type === 'title') {
         const layer = lane.evaluate(at)
-        if (!layer) return []
-        const { title, durationUs } = layer.clip
-        return [{ title, localUs: layer.localUs, durationUs }]
+        return layer ? [titleAt(layer.clip, at)] : []
       }
       const layer = lane.type === 'video' && lane.layer(at)
       if (!layer) return []
       const shown = ({ clip }: { clip: Clip }) => {
         const slot = this.slotsOf(lane.track.id).find((s) => s.span?.clip.id === clip.id)
-        return slot && { image: slot.video, visual: clip.visual }
+        return slot && shownAt(slot.video, clip, at)
       }
       const incoming = shown(layer),
         outgoing = layer.kind === 'dissolve' && shown(layer.outgoing)
@@ -223,7 +221,12 @@ export class Player {
         return [{ outgoing, incoming, progress: layer.progress }]
       return incoming ? [incoming] : []
     })
-    compose(this.ctx, layers, this.project.canvas)
+    try {
+      compose(this.ctx, layers, this.project.canvas)
+    } catch (error) {
+      this.pause()
+      this.onError('Preview failed. ' + (error instanceof Error ? error.message : String(error)))
+    }
   }
   seek = (requested: number, play = false) => {
     const { total } = this.timeline

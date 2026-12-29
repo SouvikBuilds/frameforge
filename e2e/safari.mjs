@@ -57,12 +57,14 @@ html = (app.slice(0, at) + page + app.slice(at + 7))
 const local = resolve(dir, 'safari.html')
 writeFileSync(local, html)
 
+/** The green channel of a grey picture with the Faded filter. */
+const faded = (v) => (((v / 255 - 0.5) * 0.9 + 0.5) * 0.85 + 0.09) * 255
 function check(name) {
   const file = dir + '/safari-' + run + '-' + name
   const output = frames(file, 480, 270)
   assert.ok(Math.abs(output.length - 120) <= 1, name + ' has ' + output.length + ' frames')
   // A corner, away from the title.
-  const off = output.map((f, i) => Math.abs(f[(20 * 480 + 20) * 3 + 1] - expected(i)))
+  const off = output.map((f, i) => Math.abs(f[(20 * 480 + 20) * 3 + 1] - faded(expected(i))))
   const bright = output[24].filter((v, i) => i % 3 === 1 && v > 200).length
   const sound = pcm(file)
   const color = JSON.parse(

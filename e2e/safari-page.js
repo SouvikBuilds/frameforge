@@ -69,6 +69,9 @@ async function run() {
   await click('Add to timeline · b.mp4')
   await click('Add cross-dissolve')
   await wait(() => find('[data-testid=time]').textContent.includes('00:00:05:00'), 'dissolve')
+  change(await wait(() => find('#filter'), 'filter'), 'Faded')
+  await sleep(80)
+  await click('Use on all video clips')
   window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Home' }))
   await click('Add to timeline · music.wav')
   window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Home' }))
@@ -76,6 +79,8 @@ async function run() {
   change(await wait(() => find('.title-text'), 'title'), 'KEEP GOING')
   await sleep(80)
   change(find('#font'), 'anton')
+  await sleep(80)
+  change(find('input[aria-label=Shadow]'), '100')
   await sleep(80)
   const result = {}
   for (const codec of ['H.264', 'VP9'])

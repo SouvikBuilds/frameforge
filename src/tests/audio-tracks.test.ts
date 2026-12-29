@@ -1,3 +1,4 @@
+import { newLook } from '../config/effects'
 import { describe, it, expect } from 'vitest'
 import { newProject, newVisual, readProject, uid, type Project } from '../types/project'
 import {
@@ -105,6 +106,8 @@ describe('audio tracks', () => {
       outUs: US,
       visual: newVisual(),
       dissolve: null,
+      look: newLook(),
+      motion: null,
     })
     expect(() => readProject(p)).toThrow('Invalid clip source')
   })

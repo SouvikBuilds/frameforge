@@ -11,7 +11,7 @@
 
 React editor → Zustand project and Immer history → timeline compiler → evaluation at an integer microsecond → source timestamp and composition → preview or offline export.
 
-Schema 6 stores ordered tracks of type `audio`, `video` or `title`. Each clip has an explicit integer start. Audio and video clips have a separate source range and a title has a duration. Source out is exclusive. A cross-dissolve is stored on the incoming clip. The compiler derives how far each clip reaches past the cut (`from`, `to`, `lead`, `tail`), limited by unused source, and preview, export and sound all use those values. Clip end and total duration are derived. The compiler indexes assets and builds one sorted span list per track, and binary search resolves each track at any time. A frame boundary is calculated from its absolute index, never by adding rounded deltas. Each decoder converts to seconds only at its API boundary. Trim coordinates are relative to the source video's first displayed timestamp.
+Schema 7 stores ordered tracks of type `audio`, `video` or `title`. Each clip has an explicit integer start. Audio and video clips have a separate source range and a title has a duration. Source out is exclusive. A cross-dissolve is stored on the incoming clip. The compiler derives how far each clip reaches past the cut (`from`, `to`, `lead`, `tail`), limited by unused source, and preview, export and sound all use those values. Clip end and total duration are derived. The compiler indexes assets and builds one sorted span list per track, and binary search resolves each track at any time. A frame boundary is calculated from its absolute index, never by adding rounded deltas. Each decoder converts to seconds only at its API boundary. Trim coordinates are relative to the source video's first displayed timestamp.
 
 ### Track rules
 
@@ -28,7 +28,7 @@ A project owns metadata and references only. Files, poster URLs and decoded samp
 
 ## Rendering boundary
 
-`compose` in `src/engine/renderer/compose.ts` is the only code that places layers. Preview and export pass it images and the same `visual` data. It uses Canvas 2D on black. Titles are drawn by `title.ts` from the clip and the time inside it, with no stored state. Text wraps at 90 percent of the canvas width, and size and offsets are fractions of the canvas. Bundled fonts load before the first title is drawn, and the export worker gets the same bytes. Other fonts come from the system.
+`compose` in `src/engine/renderer/compose.ts` is the only code that places layers. Preview and export pass it images and the same `visual` data. It uses Canvas 2D on black. Clips with color adjustments first pass through one WebGL 2 shader in `grade.ts`. `poseAt` in the timeline gives the movement of a clip at any time. Titles are drawn by `title.ts` from the clip and the time inside it, with no stored state. Text wraps at 90 percent of the canvas width, and size and offsets are fractions of the canvas. Bundled fonts load before the first title is drawn, and the export worker gets the same bytes. Other fonts come from the system.
 
 Preview keeps two media elements per video or audio track. One plays while the other loads the next clip, and both play during a cross-dissolve. The lowest playing video layer is the clock, else the first playing audio clip, and gaps run on wall time. A seek waits for every layer before drawing. During playback, other layers are held to the clock by small speed changes, or a seek above 0.3 s of drift.
 

@@ -125,7 +125,7 @@ describe('title drawing', () => {
       exit: { type: 'zoom' as const, us: US },
     }
     expect(animate(title, 0, 4 * US)).toMatchObject({ opacity: 0, shift: 1 })
-    expect(animate(title, 2 * US, 4 * US)).toEqual({ opacity: 1, shift: 0, scale: 1 })
+    expect(animate(title, 2 * US, 4 * US)).toEqual({ opacity: 1, shift: 0, scale: 1, words: 1 })
     const late = animate(title, 3.5 * US, 4 * US)
     expect(late.opacity).toBeCloseTo(0.875)
     expect(late.scale).toBeCloseTo(0.95)

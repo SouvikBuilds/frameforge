@@ -1399,3 +1399,15 @@ summary {
 .quotes small {
   display: block;
 }
+
+.slider > span {
+  flex: 1;
+}
+.slider > input {
+  width: 118px;
+  accent-color: var(--accent, #ff8544);
+}
+.slider > b {
+  width: 34px;
+  text-align: right;
+}

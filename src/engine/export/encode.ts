@@ -14,7 +14,7 @@ import { openInput, type ReadBytes } from '../decoder/input'
 import { mix, sampleAt, spanAudio, type Part } from '../audio/render'
 import { RATE } from '../audio/rate'
 import { levelAt } from '../audio/fade'
-import { compose, type Drawable } from '../renderer/compose'
+import { compose, shownAt, titleAt, type Drawable } from '../renderer/compose'
 import { US, compile, frameUs, sampleTime, type MediaSpan, type SourceSpan, type Timeline } from '../timeline'
 import { audioBitrate, type Job } from './options'
 import { relayFor } from './relay'
@@ -189,7 +189,7 @@ export async function encode(job: Job, progress: (fraction: number) => void) {
     }
     const next = await source.frames.next()
     if (next.done) throw Error('No frame at ' + (frame / fps).toFixed(3) + ' s.')
-    return { image: next.value, visual: clip.visual }
+    return shownAt(next.value, clip, frameUs(frame, fps))
   }
   try {
     await output.start()
@@ -204,8 +204,7 @@ export async function encode(job: Job, progress: (fraction: number) => void) {
       const layers: Drawable[] = []
       for (const layer of timeline.layers(t)) {
         if (layer.kind === 'title') {
-          const { title, durationUs } = layer.clip
-          layers.push({ title, localUs: layer.localUs, durationUs })
+          layers.push(titleAt(layer.clip, t))
           continue
         }
         if (layer.kind === 'dissolve') {

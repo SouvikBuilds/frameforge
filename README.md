@@ -28,6 +28,10 @@ Import an audio file like a video. Click it to add it at the playhead, or drag i
 
 Click the quote marks in the timeline toolbar, search by word, author or topic, and click a quote to add it as a title. This needs an internet connection. Edit the text, font and position in the inspector. For Bengali text, choose the font **Hind Siliguri**.
 
+### Color, movement and text style
+
+Select a video clip and choose a **Filter** under Color, or move the sliders. **Use on all video clips** gives the whole video one look. **Movement** adds a slow zoom or pan to a clip or a title. For titles, **Readability** adds a shadow, an outline or a background box, and the **Word by word** entrance reveals the text one word at a time.
+
 ### Cross-dissolve
 
 Select a clip that touches another clip on its track and click the overlapping circles in the timeline toolbar. The clips blend for one second, and so does their sound. Change the length under **Transition in** in the inspector, or set it to 0 to remove it. If a clip has no unused footage at the cut, it is shortened to make room.
@@ -60,7 +64,7 @@ Run commands from this directory. The static site build is **npm run build:web**
 | `npm run typecheck` | Strict TypeScript |
 | `npm run lint` | Oxlint |
 | `npm test` | Timeline, tracks, migration, history, mixer and layout unit tests |
-| `npm run test:e2e` | Nine Playwright suites in installed Chrome (single track, layers, titles, audio, dissolve, storage, quotes, migration, gaps) with independently decoded exports. Run a full build first |
+| `npm run test:e2e` | Ten Playwright suites in installed Chrome (single track, layers, titles, audio, dissolve, storage, quotes, effects, migration, gaps) with independently decoded exports. Run a full build first |
 | `npm run test:browser-page` | Generate an isolated test page in .test-results after a full build |
 | `npm run test:outputs` | Compare the saved verification files with the programmatically generated source |
 
