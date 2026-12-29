@@ -21,6 +21,7 @@ const suites = [
   'video-tools',
   'retime',
   'offline',
+  'tablet',
 ]
 const run = (name) =>
   new Promise((resolve) => {

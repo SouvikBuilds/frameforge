@@ -1439,9 +1439,6 @@ summary {
   .group {
     padding: 11px 12px;
   }
-  .track-head {
-    width: 140px;
-  }
   .details {
     font-size: 10px;
   }
@@ -1476,6 +1473,132 @@ summary {
   }
   .transport {
     padding: 0 4px;
+  }
+}
+/* Upright tablets: the preview on top at full width, and both panels side by side below it. */
+@media (max-width: 1000px) and (orientation: portrait) {
+  .workspace {
+    display: grid;
+    grid: minmax(0, 1fr) minmax(0, 42%) / 1fr 1fr;
+  }
+  .workspace .preview {
+    order: -1;
+    grid-column: 1 / -1;
+  }
+  .hide-left .inspector,
+  .hide-right .library {
+    grid-column: 1 / -1;
+  }
+  .hide-left.hide-right {
+    grid-template-rows: 1fr;
+  }
+}
+/* Narrow timelines get their view controls on a second row instead of cutting them off. */
+@media (max-width: 1000px) {
+  .tools {
+    flex-wrap: wrap;
+    height: auto;
+    padding-block: 5px;
+  }
+  .tools > .flex-1 {
+    flex: 0 0 100%;
+  }
+  .tools > .zoom {
+    flex: 1;
+  }
+}
+/* Fingers need larger targets than a mouse. */
+@media (pointer: coarse) {
+  [data-slot='button'],
+  .bin-tools button,
+  .transport [data-size='icon']:not(.play) {
+    min-width: 38px;
+    height: 38px;
+  }
+  .tools {
+    gap: 1px;
+  }
+  .panel-head {
+    height: 47px;
+  }
+  .panel-head.tools {
+    height: auto;
+    min-height: 47px;
+  }
+  .track-head {
+    width: 210px;
+  }
+  .track-title {
+    gap: 0;
+    padding-left: 8px;
+  }
+  .ruler-label [data-slot='button'],
+  .track-title [data-slot='button'] {
+    width: 36px;
+    min-width: 36px;
+    height: 34px;
+  }
+  .ruler,
+  .ruler-label {
+    height: 38px;
+  }
+  .timeline,
+  .sequence.stacked {
+    --lane: 76px;
+  }
+  .resizer {
+    height: 18px;
+    touch-action: none;
+  }
+  .resizer::before {
+    inset: 7px 45%;
+  }
+  .edge {
+    width: 20px;
+  }
+  .key::before {
+    content: '';
+    position: absolute;
+    inset: -8px;
+  }
+  /* Panning needs a clip that is not selected, an empty lane or the space below. */
+  .track-inner {
+    touch-action: pan-x pan-y;
+  }
+  .ruler,
+  .clip.active {
+    touch-action: none;
+  }
+  .field {
+    min-height: 40px;
+  }
+  .library,
+  .inspector {
+    flex-basis: 260px;
+  }
+  /* Tablets zoom the whole page when a field with smaller text gets the focus. */
+  input:not([type='range'], [type='checkbox']),
+  select,
+  textarea {
+    font-size: 16px !important;
+    min-height: 36px;
+  }
+  .inspector select {
+    max-width: 150px;
+  }
+  input[type='checkbox'] {
+    width: 22px;
+    height: 22px;
+  }
+  input[type='range'] {
+    height: 32px;
+  }
+  .zoom {
+    background: linear-gradient(#454953 0 0) center / 100% 3px no-repeat;
+  }
+  .zoom::-webkit-slider-thumb {
+    width: 20px;
+    height: 20px;
   }
 }
 @media (max-height: 701px) {

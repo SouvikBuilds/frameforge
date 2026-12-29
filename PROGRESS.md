@@ -330,6 +330,22 @@ New folder. No existing project was changed. The plan and module boundaries are 
 * `node e2e/site.mjs` serves `dist` with these rules and uses the real downloads. A clean copy installed with `npm ci` and built with `npm run build:web` passed: quotes, background removal, English subtitles and an MP4 export.
 * Not tested on Vercel itself.
 
+## Tablets
+
+### Implemented
+
+* Upright tablets show the preview at full width with the media panel and inspector side by side below it. Timelines up to 1000 pixels wide put snapping and zoom on a second row.
+* Touch screens (`pointer: coarse`) get larger buttons, trim handles and fields. Mouse layouts keep their sizes.
+* A swipe scrolls the timeline. A tap moves the playhead and selects. A selected clip can be dragged.
+
+### Verified
+
+* `e2e/tablet.mjs` in simulated Chrome tablets at four sizes: no hidden controls, no sideways scrolling, and trim, move, swipe and tap by touch. The other 18 suites and 141 unit tests passed.
+
+### Known limitations
+
+* Not tested on a real tablet. iPads use Safari's engine, which is not a target. Phones are not supported.
+
 ### Next milestone
 
 The user deploys on Vercel. Afterwards check quotes, subtitles and an export on the live address. Phase 8 cloud work needs an explicit request.

@@ -70,6 +70,10 @@ Select a video clip and use **Video tools** in the Inspector. The first three ma
 
 To make a title, shape or sticker move with something in the video, select it, click **Follow an object** and click the object.
 
+### Tablets
+
+Swipe the timeline to scroll it. Tap a clip to select it, then drag it to move it or drag its edges to trim. Phones are not supported.
+
 ### Shortcuts and commands
 
 **Cmd/Ctrl K** finds any command by name. The keyboard icon lists the shortcuts. Click one to change it.
@@ -110,7 +114,7 @@ Run commands from this directory. The static site build is **npm run build:web**
 | `npm run typecheck` | Strict TypeScript |
 | `npm run lint` | Oxlint |
 | `npm test` | Timeline, tracks, migration, history, mixer and layout unit tests |
-| `npm run test:e2e` | 18 Playwright suites in installed Chrome, listed in `e2e/all.mjs`, with independently decoded exports. Run a full build first |
+| `npm run test:e2e` | 19 Playwright suites in installed Chrome, listed in `e2e/all.mjs`, with independently decoded exports. Run a full build first |
 | `npm run test:browser-page` | Generate an isolated test page in .test-results after a full build |
 | `npm run test:outputs` | Compare the saved verification files with the programmatically generated source |
 

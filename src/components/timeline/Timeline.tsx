@@ -199,21 +199,38 @@ export function Timeline({ zoom, setZoom, open }: Zoom) {
   }
   function scrub(e: PointerEvent<HTMLDivElement>) {
     if (e.button !== 0) return
-    e.currentTarget.setPointerCapture(e.pointerId)
     const el = e.currentTarget
     const seek = (x: number) => {
       const pos = usAt(x - el.getBoundingClientRect().left)
       const at = pos === t.total ? t.total : Math.min(t.total, frameUs(Math.round((pos * fps) / US), fps))
       player.seek(at)
     }
-    const clip = (e.target as HTMLElement).closest<HTMLElement>('[data-clip]')
+    const target = e.target as HTMLElement
+    const clip = target.closest<HTMLElement>('[data-clip]')
+    const choose = () => {
+      if (clip) select(clip.dataset.clip!)
+      else if (e.pointerType === 'touch' || target.closest('.lane')) select(null)
+    }
+    if (e.pointerType === 'touch' && !target.closest('.ruler, .clip.active')) {
+      // A finger scrolls the tracks. A tap moves the playhead and selects, and a selected clip can be dragged.
+      el.onpointercancel = () => {
+        el.onpointerup = null
+      }
+      el.onpointerup = (ev) => {
+        el.onpointerup = null
+        if (Math.hypot(ev.clientX - e.clientX, ev.clientY - e.clientY) > 10) return
+        seek(ev.clientX)
+        choose()
+      }
+      return
+    }
+    el.setPointerCapture(e.pointerId)
     seek(e.clientX)
+    choose()
     if (clip) {
-      select(clip.dataset.clip!)
       grab(e, clip.dataset.clip!)
       return
     }
-    if ((e.target as HTMLElement).closest('.lane')) select(null)
     el.onpointermove = (ev) => seek(ev.clientX)
     el.onlostpointercapture = () => {
       el.onpointermove = null
