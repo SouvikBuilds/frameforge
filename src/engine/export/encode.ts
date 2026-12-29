@@ -11,11 +11,11 @@ import {
   WebMOutputFormat,
 } from 'mediabunny'
 import { openInput, type ReadBytes } from '../decoder/input'
-import { mix, sampleAt, spanAudio, type Part } from '../audio/render'
+import { audioParts, type OpenAsset } from '../audio/parts'
+import { mix, sampleAt } from '../audio/render'
 import { RATE } from '../audio/rate'
-import { levelAt } from '../audio/fade'
 import { compose, shownAt, titleAt, type Drawable } from '../renderer/compose'
-import { US, compile, frameUs, sampleTime, type MediaSpan, type SourceSpan, type Timeline } from '../timeline'
+import { US, compile, frameUs, sampleTime, type MediaSpan } from '../timeline'
 import { audioBitrate, type Job } from './options'
 import { relayFor } from './relay'
 
@@ -81,7 +81,6 @@ async function validate(file: Blob | ArrayBuffer, job: Job, total: number) {
     input.dispose()
   }
 }
-type OpenAsset = (id: string) => ReturnType<typeof openInput>
 function* sourceTimes(span: Omit<MediaSpan, 'kind'>, frame: number, fps: number) {
   for (let i = frame; frameUs(i, fps) < span.to; i++)
     yield sampleTime(span.clip.inUs + frameUs(i, fps) - span.start, span.sourceOut, span.asset.firstUs)
@@ -100,28 +99,6 @@ async function* spanFrames(span: Omit<MediaSpan, 'kind'>, open: OpenAsset, frame
   } finally {
     input.dispose()
   }
-}
-function audioParts(timeline: Timeline, open: OpenAsset): Part[] {
-  return timeline.sources.flatMap((lane) =>
-    !lane.audible || !lane.track.gain
-      ? []
-      : (lane.spans as SourceSpan[])
-          .filter((span) => span.asset.audio)
-          .map((span) => ({
-            start: sampleAt(span.from),
-            end: sampleAt(span.to),
-            gain: lane.track.gain,
-            envelope: (offset: number) => levelAt(span, span.from + (offset * US) / RATE),
-            open: async function* () {
-              const input = open(span.asset.id)
-              try {
-                yield* spanAudio(span, await input.getPrimaryAudioTrack())
-              } finally {
-                input.dispose()
-              }
-            },
-          })),
-  )
 }
 export async function encode(job: Job, progress: (fraction: number) => void) {
   const { project, files, format, sound, bitrate } = job

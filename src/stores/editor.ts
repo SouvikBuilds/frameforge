@@ -2,6 +2,7 @@ import { create } from 'zustand'
 import { edit, history, travel, type Edit, type History } from '../engine/history'
 import {
   addAudio,
+  addCaptions,
   addTitle as insertTitle,
   append,
   compile,
@@ -22,6 +23,8 @@ import { newProject, readProject, uid, type Asset, type Project } from '../types
 import { ingest, media, restoreMedia } from '../engine/media/library'
 import { lastProject, removeStaleOutputs, saveProject } from '../storage/local'
 import { loadFonts } from '../engine/media/fonts'
+import { captions, captionStyle } from '../engine/speech/captions'
+import type { Word } from '../engine/speech/pieces'
 import { quoteTitle, type Quote } from '../engine/media/quotes'
 import { player } from '../engine/playback/player'
 
@@ -140,6 +143,22 @@ export function addTitle(style?: Parameters<typeof insertTitle>[3]) {
     )
   } catch (error) {
     notify(explain(error))
+  }
+}
+/** Adds recognized words as subtitles in one undo step. */
+export function addSubtitles(words: readonly Word[], bengali: boolean) {
+  const { width, height } = state().history.project.canvas
+  const { title, maxChars } = captionStyle(width / height, bengali)
+  let id: string | undefined
+  try {
+    const next = edit(state().history, (p) => {
+      id = addCaptions(p, captions(words, maxChars), title)
+    })
+    commit(next, id, id ? spanOf(id, compile(next.project))!.start : undefined)
+    return true
+  } catch (error) {
+    notify(explain(error))
+    return false
   }
 }
 export function addQuote(quote: Quote) {

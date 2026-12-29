@@ -12,6 +12,7 @@ const suites = [
   'dissolve',
   'storage',
   'quotes',
+  'effects',
 ]
 const codes = await Promise.all(
   suites.map(

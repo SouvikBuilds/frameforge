@@ -9,6 +9,10 @@ const packages = [
   'zod',
   'zustand',
   'tailwindcss',
+  '@huggingface/transformers',
+  '@huggingface/jinja',
+  '@huggingface/tokenizers',
+  'onnxruntime-web',
   '@fontsource/anton',
   '@fontsource/hind-siliguri',
   '@fontsource/montserrat',
@@ -28,7 +32,8 @@ const notes = packages.map((name) => {
     '-' +
     version +
     '.tgz\n\n' +
-    read(path + 'LICENSE', 'utf8')
+    // This package names its license but does not include the text.
+    read(name === 'onnxruntime-web' ? 'scripts/onnxruntime-license.txt' : path + 'LICENSE', 'utf8')
   )
 })
 mkdirSync('public', { recursive: true })

@@ -500,6 +500,44 @@ export function setMotion(p: Project, id: string, motion: Motion) {
   const at = editable(p, id)
   if (at && 'motion' in at.clip) at.clip.motion = motion && { from: { ...motion.from }, to: { ...motion.to } }
 }
+/** Puts captions on a new title track, on whole frames. */
+export function addCaptions(
+  p: Project,
+  list: readonly { text: string; startUs: number; endUs: number }[],
+  title: Title,
+) {
+  addTrack(p, 'title')
+  const track = p.sequence.tracks.at(-1)
+  if (track?.type !== 'title') throw Error('Missing title track')
+  track.name = 'Subtitles'
+  const { fps } = p.canvas
+  const snapped = (us: number) => frameUs(Math.round((us * fps) / US), fps)
+  let free = 0
+  for (const { text, startUs, endUs } of list) {
+    const from = Math.max(free, snapped(startUs)),
+      to = snapped(endUs)
+    if (to <= from) continue
+    track.clips.push({
+      id: uid(),
+      startUs: from,
+      durationUs: to - from,
+      title: { ...title, text },
+      motion: null,
+    })
+    free = to
+  }
+  return track.clips[0]?.id
+}
+/** Gives every title on the same track the look, place and animation of one title. */
+export function styleTrack(p: Project, id: string) {
+  const at = editableTitle(p, id)
+  if (!at) return
+  const { text: _, ...style } = at.clip.title
+  const track = p.sequence.tracks.find((t) => t.type === 'title' && t.clips.some((c) => c.id === id))
+  if (track?.type === 'title')
+    for (const clip of track.clips)
+      clip.title = { ...style, enter: { ...style.enter }, exit: { ...style.exit }, text: clip.title.text }
+}
 const titleUs = 4 * US
 /** The requested track when it is usable, else the first unlocked one, else a new one. */
 function openClips(p: Project, type: 'title' | 'audio', trackId?: string): AnyClip[] {

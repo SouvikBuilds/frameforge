@@ -172,8 +172,31 @@ New folder. No existing project was changed. The plan and module boundaries are 
 * The vignette follows the source picture, so with Fill part of it can lie outside the canvas.
 * Color is 8 bit and needs WebGL 2. Speed on slower computers and with 4K sources was not measured.
 
+## Phase 6 · Automatic subtitles complete
+
+### Implemented
+
+* Subtitles from speech in English and Bengali, made in a worker on the user's computer. The model is downloaded when the user starts, kept in IndexedDB (`frameforge-models`) and can be deleted in the dialog. English is about 110 MB. Bengali is about 1.1 GB and needs WebGPU.
+* The mix of the sequence, or of one track, is cut at pauses (`src/engine/speech/pieces.ts`). The detector adapts to each passage, so quiet speakers are kept. English has a time for each word. Bengali words are spread over the voiced time of their passage.
+* Captions are ordinary titles on their own track, added in one undo step. "Use this style on the whole track" restyles all of them.
+* The code ships with the editor. The ONNX Runtime program is downloaded and checked against a SHA-256 value. Models are pinned to fixed revisions.
+
+### Verified
+
+* 86 unit tests, both builds and ten browser suites. `effects` was missing from `e2e/all.mjs` when the previous section was written. It passed on its own then and is now part of the run.
+* `npm run test:speech` (macOS, real models): exact English text, caption times, exported captions and no second download.
+* Through the app on FLEURS test recordings joined into one file: English 9 percent of 212 words wrong, Bengali 18 percent of 152 words (2 percent of letters). About 100 s of sound took 54 s and 82 s including model loading, with both running at once on an Apple M2.
+* English subtitles in Safari from the opened file.
+
+### Known limitations
+
+* These are small samples of read speech. Music, noise, several speakers and mixed languages were not measured.
+* Bengali in Safari was not tested. Browsers without WebGPU cannot use it.
+* An interrupted download starts the current file again.
+* The standard Whisper models are unusable for Bengali. A smaller Bengali model was tried and removed: about half of the words were wrong and it was slower.
+
 ### Next milestone
 
-Automatic subtitles from speech (Phase 6). It needs a speech model that is downloaded on request and runs in the browser.
+Keyframes with easing (Phase 4) or more transitions (Phase 5), as the user prefers.
 
 Later phases continue in the order given in CLAUDE_HANDOFF.md. Phase 8 cloud work requires an explicit request.

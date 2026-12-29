@@ -28,6 +28,10 @@ Import an audio file like a video. Click it to add it at the playhead, or drag i
 
 Click the quote marks in the timeline toolbar, search by word, author or topic, and click a quote to add it as a title. This needs an internet connection. Edit the text, font and position in the inspector. For Bengali text, choose the font **Hind Siliguri**.
 
+### Automatic subtitles
+
+Click the captions button in the timeline toolbar, choose the spoken language and the track with the voice, and click **Create subtitles**. The first time, this downloads a speech model (110 MB for English, 1.1 GB for Bengali). Recognition runs on your computer and the sound is not uploaded. Check the text before you publish it. To restyle all subtitles, change one and click **Use this style on the whole track**.
+
 ### Color, movement and text style
 
 Select a video clip and choose a **Filter** under Color, or move the sliders. **Use on all video clips** gives the whole video one look. **Movement** adds a slow zoom or pan to a clip or a title. For titles, **Readability** adds a shadow, an outline or a background box, and the **Word by word** entrance reveals the text one word at a time.

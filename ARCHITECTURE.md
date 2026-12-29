@@ -59,4 +59,4 @@ The hosted build splits the decoder and export worker into separate local assets
 
 ## Network
 
-The editor makes no network requests except when the user opens the quote picker, which downloads one public file (`src/engine/media/quotes.ts`).
+The editor makes no network requests except in two cases that the user starts. The quote picker downloads one public file (`src/engine/media/quotes.ts`). Automatic subtitles download a speech model and its runtime (`src/engine/speech/models.ts`). Neither sends media or project data.

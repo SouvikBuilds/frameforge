@@ -21,7 +21,7 @@ import { Button } from '../ui/button'
 import { Mark } from '../ui/mark'
 import { Dialog } from '../ui/dialog'
 import { brand } from '../../config/brand'
-export type Modal = 'new' | 'open' | 'help' | 'quotes' | 'export' | null
+export type Modal = 'new' | 'open' | 'help' | 'quotes' | 'subtitles' | 'export' | null
 type Props = {
   open: (value: Modal) => void
   left: boolean

@@ -34,6 +34,7 @@ import {
   timecode,
   frameUs,
   setTrack,
+  styleTrack,
   setVisual,
   trim,
   US,
@@ -759,6 +760,16 @@ function TitlePanel({ span, canvas, locked }: TitleProps) {
               </div>
             ),
         )}
+      </div>
+      <div className="group">
+        <Button
+          size="md"
+          variant="outline"
+          disabled={locked}
+          onClick={() => change((p) => styleTrack(p, id))}
+        >
+          Use this style on the whole track
+        </Button>
       </div>
       <MotionPanel id={id} motion={span.clip.motion} moves={titleMoves} canvas={canvas} locked={locked} />
       <div className="group">
