@@ -47,7 +47,11 @@ export function Elements({ close }: { close: () => void }) {
             title={names[kind]}
             aria-label={'Add ' + names[kind].toLowerCase()}
             onClick={() => {
-              const [width, height] = sizes[kind] ?? [0.4, 0.4]
+              const [wide, tall] = sizes[kind] ?? [0.4, 0.4]
+              const { canvas } = state().history.project
+              // Sizes are fractions of the height, which is too wide for a vertical video.
+              const fit = Math.min(1, canvas.width / canvas.height)
+              const [width, height] = [wide * fit, tall * fit]
               addTitle({
                 ...quick,
                 text: '',

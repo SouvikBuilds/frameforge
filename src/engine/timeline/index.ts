@@ -34,6 +34,10 @@ import { newLook } from '../../config/effects'
 
 export const US = 1_000_000
 export const frameUs = (frame: number, fps: number) => Math.round((frame * US) / fps)
+/** Rounding can add up to this much along a row of clips. It is far less than a frame. */
+const drift = 20
+/** Frames in a video of this length. A length that is over by rounding only does not get another frame. */
+export const frameCount = (total: number, fps: number) => Math.max(1, Math.ceil(((total - drift) * fps) / US))
 export const frameAt = (time: number, fps: number) => Math.floor(((time + 0.5) * fps) / US)
 // A rounded microsecond can fall just before the original rational packet timestamp.
 // Bias only the source lookup, never the presentation timestamps or edit bounds.
@@ -368,9 +372,34 @@ function shiftKeys(clip: AnyClip, delta: number) {
   shiftMotion(clip, delta)
 }
 // Titles and audio are timed to the picture, so an edit to one never shifts the others.
-function ripple(track: Track, from: number, delta: number) {
+/**
+ * Lengths are whole microseconds and most frames are not, so a row of clips can drift past the frame that it
+ * should start on. That frame would still show the clip before. This takes the excess off the clips.
+ */
+function settle(track: Track, from: number, fps: number) {
+  if (track.type !== 'video') return
+  const { clips } = track
+  for (let i = Math.max(0, from); i < clips.length; i++) {
+    const clip = clips[i]!,
+      end = clipEnd(clip)
+    const over = end - frameUs(Math.round((end * fps) / US), fps)
+    if (over <= 0 || over > drift) continue
+    clip.durationUs -= over
+    if (clip.speed === 1) clip.outUs -= over
+    // Clips behind it stay joined.
+    let next = end
+    for (const c of clips.slice(i + 1)) {
+      if (c.startUs !== next) break
+      next = clipEnd(c)
+      c.startUs -= over
+    }
+  }
+}
+/** Moves the clips behind a changed clip. */
+function ripple({ canvas }: Project, track: Track, from: number, delta: number) {
   if (track.type !== 'video') return
   for (const c of track.clips.slice(from)) c.startUs += delta
+  settle(track, from - 1, canvas.fps)
 }
 function insert(clips: AnyClip[], clip: AnyClip) {
   const index = clips.findIndex((c) => c.startUs > clip.startUs)
@@ -393,6 +422,21 @@ const copyOf = (clip: AnyClip): AnyClip =>
           title: { ...clip.title, enter: { ...clip.title.enter }, exit: { ...clip.title.exit } },
         }
 const normalPace = (durationUs: number) => ({ durationUs, speed: 1, gain: 1, levels: [], clear: false })
+/** Sizes that can be chosen instead of the size of the first clip. */
+export const shapes = {
+  'Wide 16:9': [1920, 1080],
+  'Vertical 9:16': [1080, 1920],
+  'Square 1:1': [1080, 1080],
+  'Portrait 4:5': [1080, 1350],
+} as const
+export const shapeOf = ({ width, height }: Project['canvas']) =>
+  (Object.keys(shapes) as (keyof typeof shapes)[]).find(
+    (name) => shapes[name][0] === width && shapes[name][1] === height,
+  )
+/** Positions and sizes are fractions, so clips and titles keep their place. */
+export function setShape(p: Project, name: keyof typeof shapes) {
+  ;[p.canvas.width, p.canvas.height] = shapes[name]
+}
 /** Add an asset at the end of a track, or in the free gap nearest to a requested time. */
 export function append(p: Project, assetId: string, trackId?: string, at?: number) {
   const { tracks } = p.sequence
@@ -403,9 +447,12 @@ export function append(p: Project, assetId: string, trackId?: string, at?: numbe
   if (!track || track.locked) throw Error('Unlock a video track before adding clips.')
   const first = videos.every((t) => !t.clips.length)
   if (first) {
-    const ratio = Math.min(1, 1920 / Math.max(asset.width, asset.height))
-    p.canvas.width = Math.max(2, Math.round((asset.width * ratio) / 2) * 2)
-    p.canvas.height = Math.max(2, Math.round((asset.height * ratio) / 2) * 2)
+    // Wide is also the size of an empty project, so it follows the first clip. Other shapes were chosen.
+    if ((shapeOf(p.canvas) ?? 'Wide 16:9') === 'Wide 16:9') {
+      const ratio = Math.min(1, 1920 / Math.max(asset.width, asset.height))
+      p.canvas.width = Math.max(2, Math.round((asset.width * ratio) / 2) * 2)
+      p.canvas.height = Math.max(2, Math.round((asset.height * ratio) / 2) * 2)
+    }
     p.canvas.fps = clamp(Math.round(asset.fps) || 30, 1, 60)
   }
   const last = track.clips.at(-1)
@@ -426,6 +473,7 @@ export function append(p: Project, assetId: string, trackId?: string, at?: numbe
     mask: null,
   }
   insert(track.clips, clip)
+  settle(track, track.clips.indexOf(clip), p.canvas.fps)
   return clip.id
 }
 export function split(p: Project, id: string, offset: number) {
@@ -477,7 +525,7 @@ export function trim(p: Project, id: string, edge: 'inUs' | 'outUs', time: numbe
       : clamp(Math.round(time), clip.inUs + gap, asset.duration)
   clip.durationUs = Math.max(1, Math.round((clip.outUs - clip.inUs) / clip.speed))
   shiftKeys(clip, (clip.inUs - sourceIn) / clip.speed)
-  ripple(track, index + 1, duration(clip) - before)
+  ripple(p, track, index + 1, duration(clip) - before)
 }
 /** Whether a clip starts exactly where the clip in front of it ends. */
 export const hasJoin = (lane: VideoLane, index: number) => joined(lane.track.clips, index)
@@ -520,7 +568,7 @@ export function setDissolve(p: Project, id: string, us: number) {
   clip.durationUs -= cutIn
   shiftKeys(clip, cutIn)
   clip.startUs -= cutOut
-  ripple(at.track, index + 1, -cutOut - cutIn)
+  ripple(p, at.track, index + 1, -cutOut - cutIn)
   clip.dissolve = { fromId: previous.id, us: 2 * half, kind: clip.dissolve?.kind ?? 'dissolve' }
 }
 export function setTransition(p: Project, id: string, kind: Transition) {
@@ -536,13 +584,13 @@ export function remove(p: Project, id: string, lift = false) {
   const at = editable(p, id)
   if (!at) return
   at.clips.splice(at.index, 1)
-  if (!lift) ripple(at.track, at.index, -duration(at.clip))
+  if (!lift) ripple(p, at.track, at.index, -duration(at.clip))
 }
 export function duplicate(p: Project, id: string) {
   const at = editable(p, id)
   if (!at) return
   const next = copyOf(at.clip)
-  ripple(at.track, at.index + 1, duration(at.clip))
+  ripple(p, at.track, at.index + 1, duration(at.clip))
   next.startUs = freeStart(at.clips, duration(next), clipEnd(at.clip))
   insert(at.clips, next)
   return next.id
@@ -823,7 +871,7 @@ export function setSpeed(p: Project, id: string, wanted: number) {
   }
   clip.speed = speed
   clip.durationUs = after
-  ripple(track, index + 1, after - before)
+  ripple(p, track, index + 1, after - before)
 }
 export function setGain(p: Project, id: string, gain: number) {
   const at = editable(p, id)

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { commandFor, commandIds, keyName, keysOf, shortcutOf } from '../config/shortcuts'
 import { levelAt } from '../engine/audio/fade'
 import { clearVoice } from '../engine/audio/voice'
+import { captions } from '../engine/speech/captions'
 import { parseCube, styles, tableOf } from '../engine/renderer/resources'
 import {
   addAudio,
@@ -12,11 +13,14 @@ import {
   cutRanges,
   duck,
   followPath,
+  frameCount,
+  frameUs,
   poseAt,
   replaceSource,
   setLevels,
   setLook,
   setMask,
+  setShape,
   setSpeed,
   setTitle,
   setTrack,
@@ -284,6 +288,56 @@ describe('following and steadying', () => {
     followPath(p, id, path)
     expect(poseAt(clipOf(p, id), US + 1000 * 1500).x).toBeCloseTo(0.5, 2)
     readProject(p)
+  })
+})
+describe('fast cuts', () => {
+  it('starts every clip on its frame after trims and speed changes', () => {
+    const { p, a } = scene()
+    p.canvas.fps = 24
+    const ids = [a, ...Array.from({ length: 11 }, () => append(p, p.assets[0]!.id))]
+    // Values as typed in the inspector, with six decimals.
+    ids.forEach((id, i) => {
+      const frames = 20 + (i % 3) * 10
+      trim(p, id, 'outUs', +((14 + frames) / 24).toFixed(6) * US)
+      trim(p, id, 'inUs', +(14 / 24).toFixed(6) * US)
+      if (i % 2) setSpeed(p, id, i % 4 === 1 ? 2 : 0.5)
+    })
+    const lane = compile(p).videos[0]!
+    let frame = 0
+    for (const span of lane.spans) {
+      expect(lane.evaluate(frameUs(frame, 24))!.clip.id).toBe(span.clip.id)
+      if (frame) expect(lane.evaluate(frameUs(frame - 1, 24))!.clip.id).not.toBe(span.clip.id)
+      frame += Math.round((span.clip.durationUs * 24) / US)
+    }
+    readProject(p)
+  })
+})
+describe('frame count', () => {
+  it('has no extra frame from rounding', () => {
+    expect(frameCount(frameUs(560, 24) + 1, 24)).toBe(560)
+    expect(frameCount(frameUs(560, 24) - 1, 24)).toBe(560)
+    expect(frameCount(frameUs(560, 24) + 1000, 24)).toBe(561)
+    expect(frameCount(1, 24)).toBe(1)
+  })
+})
+describe('subtitle lines', () => {
+  it('does not leave the last word alone', () => {
+    const words = 'They said the war was over.'
+      .split(' ')
+      .map((text, i) => ({ text, startUs: i * 300_000, endUs: i * 300_000 + 280_000 }))
+    expect(captions(words, 21).map((c) => c.text)).toEqual(['They said the', 'war was over.'])
+  })
+})
+describe('video shape', () => {
+  it('keeps a chosen shape when the first clip arrives, else follows the clip', () => {
+    const { p } = scene()
+    expect(p.canvas).toMatchObject({ width: 640, height: 360, fps: 25 })
+    const empty = newProject()
+    empty.assets.push(p.assets[0]!)
+    setShape(empty, 'Vertical 9:16')
+    append(empty, p.assets[0]!.id)
+    expect(empty.canvas).toMatchObject({ width: 1080, height: 1920, fps: 25 })
+    readProject(empty)
   })
 })
 describe('shortcuts', () => {

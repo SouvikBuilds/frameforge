@@ -516,9 +516,9 @@ export async function importFiles(files: File[], target?: Target, original?: Ass
     try {
       set({ busy: 'Importing ' + file.name })
       const assets = state().history.project.assets
-      const match = assets.find(
-        (a) => a.name === file.name && a.size === file.size && a.modified === file.lastModified,
-      )
+      const same = assets.filter((a) => a.name === file.name && a.size === file.size)
+      // Copying a file changes its date, so a missing file is also found without it.
+      const match = same.find((a) => a.modified === file.lastModified) ?? same.find((a) => !media(a))
       if (!original && match && media(match)) {
         if (target) place(match)
         else errors.push(file.name + ' is already in the library.')

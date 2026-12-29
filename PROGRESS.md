@@ -257,6 +257,26 @@ New folder. No existing project was changed. The plan and module boundaries are 
 * Installing needs a website. The single file `FrameForge.html` cannot be installed.
 * Not built: reverse, freeze frames, gradual speed, keyframes for color and volume, noise removal. Firefox is untested.
 
+## Vertical video and a full test edit
+
+### Implemented
+
+* **Video shape** in the sequence settings: 16:9, 9:16, 1:1 and 4:5. A chosen shape other than 16:9 stays when the first clip arrives.
+* `settle` in `src/engine/timeline/index.ts` keeps clip starts on their frame. Before, rounding after trims and speed changes could make a clip start one frame late in preview and export.
+* `frameCount` stops rounding from adding a frame to an export.
+* Subtitles do not leave the last word of a sentence alone. New shapes fit a vertical canvas.
+* Missing media reconnects by name and size, so a copied project folder works.
+
+### Verified
+
+* A 23 second vertical short with 44 clips was edited through the interface with every main tool and exported: 560 frames at 1080 by 1920. A copy of the project was opened in a new browser profile, all 24 files reconnected and six frames matched the export.
+* 125 unit tests, both builds, the `speech` suite and 16 of the 17 Chrome suites in one parallel run. `speed` failed there because live playback was two to three source frames late while four browsers were running. It passed five times out of five afterwards. The limit was not changed.
+
+### Known limitations
+
+* A row of clips that ends a microsecond early shows a total length one frame too short.
+* 16:9 cannot be forced when the first clip has another shape. Choose it after adding the clip.
+
 ### Next milestone
 
 Reverse, freeze frames and gradual speed.

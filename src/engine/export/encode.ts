@@ -14,7 +14,7 @@ import { mix, sampleAt } from '../audio/render'
 import { RATE } from '../audio/rate'
 import { compose } from '../renderer/compose'
 import { loadResource } from '../renderer/resources'
-import { US, compile, frameUs } from '../timeline'
+import { US, compile, frameCount, frameUs } from '../timeline'
 import { destination } from './destination'
 import { audioBitrate, type Job } from './options'
 import { frameReader } from './frames'
@@ -112,7 +112,8 @@ export async function encode(job: Job, progress: (fraction: number) => void) {
   }
   try {
     await output.start()
-    for (let frame = 0; frameUs(frame, fps) < timeline.total; frame++) {
+    const count = frameCount(timeline.total, fps)
+    for (let frame = 0; frame < count; frame++) {
       const t = frameUs(frame, fps),
         end = Math.min(timeline.total, frameUs(frame + 1, fps))
       stage = 'Decoding'

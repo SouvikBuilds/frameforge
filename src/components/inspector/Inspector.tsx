@@ -44,6 +44,9 @@ import {
   setFades,
   setLook,
   setMotion,
+  setShape,
+  shapeOf,
+  shapes,
   setTitle,
   moveEdge,
   timecode,
@@ -140,6 +143,23 @@ export function Inspector() {
                 </div>
               </div>
               <Field label="Resolution" value={width + ' × ' + height} />
+              <div className="field">
+                <label htmlFor="shape">Video shape</label>
+                <select
+                  id="shape"
+                  value={shapeOf(p.canvas) ?? ''}
+                  onChange={(e) => change((d) => setShape(d, e.target.value as keyof typeof shapes))}
+                >
+                  {!shapeOf(p.canvas) && (
+                    <option value="" disabled>
+                      Same as first clip
+                    </option>
+                  )}
+                  {Object.keys(shapes).map((name) => (
+                    <option key={name}>{name}</option>
+                  ))}
+                </select>
+              </div>
               <div className="field">
                 <label htmlFor="fps">Frame rate</label>
                 <select

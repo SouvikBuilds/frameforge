@@ -8,22 +8,32 @@ const shortestUs = 700_000
 const lingerUs = 300_000
 /** Groups words into short captions that break at pauses, at the end of a sentence and at the line length. */
 export function captions(words: readonly Word[], maxChars: number): Caption[] {
-  const list: Caption[] = []
+  const groups: { words: Word[]; follows: boolean }[] = []
+  const textOf = (part: readonly Word[]) => part.map((w) => w.text).join(' ')
   let open = false
   for (const word of words) {
-    const last = list.at(-1)
-    if (
+    const last = groups.at(-1)
+    const near =
       open &&
       last &&
-      word.startUs - last.endUs < pauseUs &&
-      word.endUs - last.startUs <= longestUs &&
-      last.text.length + 1 + word.text.length <= maxChars
-    ) {
-      last.text += ' ' + word.text
-      last.endUs = Math.max(last.endUs, word.endUs)
-    } else list.push({ ...word })
+      word.startUs - last.words.at(-1)!.endUs < pauseUs &&
+      word.endUs - last.words[0]!.startUs <= longestUs
+    if (near && textOf([...last.words, word]).length <= maxChars) last.words.push(word)
+    else groups.push({ words: [word], follows: !!near })
     open = !/[.?!।…]["”’)]*$/.test(word.text)
   }
+  // The last word of a sentence does not stay alone. It gets company from the line before.
+  groups.forEach(({ words: line, follows }, i) => {
+    const before = groups[i - 1]?.words
+    if (!follows || line.length > 1 || !before) return
+    while (before.length > line.length + 1 && textOf([before.at(-1)!, ...line]).length <= maxChars)
+      line.unshift(before.pop()!)
+  })
+  const list = groups.map(({ words: line }): Caption => ({
+    text: textOf(line),
+    startUs: line[0]!.startUs,
+    endUs: Math.max(...line.map((w) => w.endUs)),
+  }))
   // Stay a little longer for reading, but never into the next caption.
   return list
     .map((c, i) => {

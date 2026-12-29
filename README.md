@@ -5,7 +5,7 @@ A local-first browser editor with layered video, titles and separate audio track
 ## Edit a video
 
 1. Open **FrameForge.html** in the parent folder with Chrome. The deployed website works the same way.
-2. Drop a video directly on **Video 1**, or click **Import** and then click its thumbnail. Multiple clips play in sequence. The first clip sets the dimensions, capped at 1920 pixels on the long edge. The frame rate is rounded to a whole number up to 60.
+2. Drop a video directly on **Video 1**, or click **Import** and then click its thumbnail. Multiple clips play in sequence. The first clip sets the dimensions, capped at 1920 pixels on the long edge. The frame rate is rounded to a whole number up to 60. For a Short or Reel, click **Sequence** in the inspector first and set **Video shape** to **Vertical 9:16**. Then set **Framing** to **Fill** for each clip.
 3. Press **Space** to preview. Seek on the ruler, or step with the arrow keys. Drag a clip edge to trim. For a precise trim, select a clip and enter source seconds in the inspector.
 4. Place the playhead inside the selected clip and press **S** to split. **Backspace** or **Delete** closes the gap. The toolbar also duplicates and reorders clips. **Cmd/Ctrl Z** undoes edits, and **Cmd/Ctrl Shift Z** redoes them.
 5. Click **Export**, select a supported format, name and bitrate, then **Start export**. After validation, click **Download video**. The preview speed has no effect on export. Track mute, solo, gain and visibility also apply to the export.
