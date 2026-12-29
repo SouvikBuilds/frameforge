@@ -572,8 +572,8 @@ function ClipBlock({ span, before, after, pps, active, locked, fps }: BlockProps
     let delta = 0
     const room = end - start - Math.min(frameUs(1, fps), end - start)
     // Free clips stop at their neighbours. Media also stops at the ends of its source.
-    const head = title ? Infinity : span.clip.inUs,
-      tail = title ? Infinity : span.asset.duration - span.clip.outUs
+    const head = title ? Infinity : span.clip.inUs / span.clip.speed,
+      tail = title ? Infinity : (span.asset.duration - span.clip.outUs) / span.clip.speed
     const [min, max] =
       edge === 'start'
         ? [Math.max(-head, free ? before - start : -Infinity), room]
@@ -586,7 +586,7 @@ function ClipBlock({ span, before, after, pps, active, locked, fps }: BlockProps
       if (delta && free) trimFree(edge, (edge === 'start' ? start : end) + delta)
       else if (delta && span.kind === 'media') {
         const side = edge === 'start' ? 'inUs' : 'outUs'
-        trimEdge(side, span.clip[side] + delta)
+        trimEdge(side, span.clip[side] + delta * span.clip.speed)
       }
       dragTo(null)
     }
@@ -622,6 +622,7 @@ function ClipBlock({ span, before, after, pps, active, locked, fps }: BlockProps
       <div className="clip-label">
         {title ? <Type /> : span.kind === 'audio' ? <Music /> : <ClipIcon />}
         <span className="truncate">{name}</span>
+        {!title && span.clip.speed !== 1 && <span>{+span.clip.speed.toFixed(2)}×</span>}
         {drag && <span>{frameAt(to - from, fps)}f</span>}
       </div>
       {span.kind === 'audio' && entry?.peaks && (

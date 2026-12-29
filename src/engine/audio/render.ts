@@ -2,6 +2,7 @@ import { AudioSampleSink, type InputAudioTrack } from 'mediabunny'
 import { US, type SourceSpan } from '../timeline'
 
 import { RATE } from './rate'
+import { stretch } from './stretch'
 export const block = 2048
 export const sampleAt = (us: number) => Math.round((us * RATE) / US)
 export function stereo(data: Float32Array[], index: number) {
@@ -17,9 +18,16 @@ export function stereo(data: Float32Array[], index: number) {
 }
 // Round absolute boundaries once so adjacent edits neither lose nor repeat audio samples.
 // Yields contiguous interleaved stereo covering exactly the span's sample range.
-export async function* spanAudio(span: SourceSpan, track: InputAudioTrack | null) {
+export function spanAudio(span: SourceSpan, track: InputAudioTrack | null) {
   const start = sampleAt(span.from),
     end = sampleAt(span.to)
+  const { speed } = span.clip
+  if (speed === 1) return sourceAudio(span, track, start, end)
+  const length = end - start
+  return stretch(sourceAudio(span, track, 0, Math.ceil(length * speed)), speed, length)
+}
+/** Yields the source from the start of the span at normal speed, as the samples from start to end. */
+async function* sourceAudio(span: SourceSpan, track: InputAudioTrack | null, start: number, end: number) {
   const source = (span.asset.firstUs + span.sourceIn) / US
   let cursor = start
   function packet(samples: Float32Array) {
@@ -32,7 +40,7 @@ export async function* spanAudio(span: SourceSpan, track: InputAudioTrack | null
   if (track) {
     const sink = new AudioSampleSink(track)
     // Include the packet containing the edit's in point, even for non-aligned cuts.
-    for await (const sample of sink.samples(source - 0.25, source + (span.to - span.from) / US)) {
+    for await (const sample of sink.samples(source - 0.25, source + (end - start) / RATE)) {
       try {
         const offset = (sample.timestamp - source) * RATE + start
         const stop = Math.min(end, Math.round(offset + sample.duration * RATE))

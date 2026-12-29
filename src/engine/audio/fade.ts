@@ -7,8 +7,8 @@ export function fadeGain(localUs: number, durationUs: number, { fadeInUs, fadeOu
     fall = fadeOutUs ? (durationUs - localUs) / (fadeOutUs * fit) : 1
   return Math.max(0, Math.min(1, rise, fall))
 }
-/** Level of a clip at a timeline time, from its fades or cross-dissolves. */
+/** Level of a clip at a timeline time, from its volume and its fades or cross-dissolves. */
 export function levelAt(span: SourceSpan, t: number) {
   const fades = span.kind === 'audio' ? span.clip : { fadeInUs: 2 * span.lead, fadeOutUs: 2 * span.tail }
-  return fadeGain(t - span.from, span.to - span.from, fades)
+  return span.clip.gain * fadeGain(t - span.from, span.to - span.from, fades)
 }

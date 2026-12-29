@@ -10,6 +10,7 @@ import {
   Move,
   Blend,
   Diamond,
+  Gauge,
   Layers,
   Trash2,
   Palette,
@@ -31,6 +32,8 @@ import {
   poseAt,
   removeKey,
   setBlend,
+  setGain,
+  setSpeed,
   setKey,
   setTransition,
   relocate,
@@ -65,8 +68,11 @@ import {
 import { useClock } from '../../hooks/useClock'
 import { player } from '../../engine/playback/player'
 import {
+  maxSpeed,
+  minSpeed,
   newVisual,
   type BlendMode,
+  type AudioClip,
   type Clip,
   type Key,
   type Look,
@@ -294,7 +300,7 @@ function ClipPanel({
         {(['inUs', 'outUs'] as const).map((edge) => {
           const name = edge === 'inUs' ? 'In' : 'Out',
             time = clip[edge],
-            step = frameUs(1, fps)
+            step = Math.round(frameUs(1, fps) * clip.speed)
           return (
             <div className="field" key={edge}>
               <label htmlFor={edge}>{name} (s)</label>
@@ -336,6 +342,7 @@ function ClipPanel({
           )
         })}
       </div>
+      <PacePanel clip={clip} sound={!!asset.audio} locked={locked} />
       {joined && (
         <div className="group">
           <h3>
@@ -415,6 +422,54 @@ function ClipPanel({
     </>
   )
 }
+type PaceProps = { clip: Clip | AudioClip; sound: boolean; locked: boolean }
+function PacePanel({ clip, sound, locked }: PaceProps) {
+  const visit = useRef(0)
+  const set = (speed: number) => change((p) => setSpeed(p, clip.id, speed))
+  return (
+    <div className="group">
+      <h3>
+        <Gauge />
+        {sound ? 'Speed and volume' : 'Speed'}
+      </h3>
+      <div className="row key-row">
+        {[0.5, 1, 1.5, 2, 4].map((speed) => (
+          <Button
+            key={speed}
+            size="sm"
+            title={'Play at ' + speed + '× speed'}
+            disabled={locked || clip.speed === speed}
+            onClick={() => set(speed)}
+          >
+            {speed}×
+          </Button>
+        ))}
+      </div>
+      <NumberField
+        label="Speed"
+        unit="%"
+        min={100 * minSpeed}
+        max={100 * maxSpeed}
+        disabled={locked}
+        value={clip.speed * 100}
+        commit={(n) => set(n / 100)}
+      />
+      {sound && (
+        <SliderField
+          label="Clip volume"
+          min={0}
+          max={200}
+          disabled={locked}
+          value={clip.gain * 100}
+          begin={() => {
+            visit.current = Date.now()
+          }}
+          change={(n) => change((p) => setGain(p, clip.id, n / 100), 'gain' + clip.id + visit.current)}
+        />
+      )}
+    </div>
+  )
+}
 function AudioPanel({ span, locked }: { span: AudioSpan; locked: boolean }) {
   const { clip, asset } = span
   return (
@@ -451,6 +506,7 @@ function AudioPanel({ span, locked }: { span: AudioSpan; locked: boolean }) {
           commit={(n) => change((p) => moveEdge(p, clip.id, 'end', span.start + n * US))}
         />
       </div>
+      <PacePanel clip={clip} sound locked={locked} />
       <div className="group">
         <h3>
           <Sparkles />

@@ -30,13 +30,17 @@ type Slot = {
 const cueAhead = 1.5 * US
 const position = (at: SourceLayer) => sampleTime(at.sourceUs, at.sourceOut, Math.max(0, at.asset.firstUs))
 const timeOf = (span: SourceSpan, v: HTMLVideoElement) =>
-  span.start + Math.round(v.currentTime * US) - Math.max(0, span.asset.firstUs) - span.clip.inUs
+  span.start +
+  Math.round(
+    (Math.round(v.currentTime * US) - Math.max(0, span.asset.firstUs) - span.clip.inUs) / span.clip.speed,
+  )
 
 /** The next clip goes on exactly where this one stops in the same file. */
 const continues = (span: SourceSpan, next: SourceSpan) =>
   span.asset.id === next.asset.id &&
   span.end === next.start &&
   span.clip.outUs === next.clip.inUs &&
+  span.clip.speed === next.clip.speed &&
   !next.lead
 
 export class Player {
@@ -159,10 +163,15 @@ export class Player {
     void this.audio?.resume().catch(() => this.onError('Unable to start audio playback.'))
     this.seek(this.clock.time === this.timeline.total ? 0 : this.clock.time, true)
   }
+  /** Plays an element at the speed of its clip and of the preview. Browsers keep the pitch. */
+  private pace({ video, span }: Slot, correction = 1) {
+    const rate = this.clock.speed * (span?.clip.speed ?? 1) * correction
+    if (video.playbackRate !== rate) video.playbackRate = rate
+  }
   loop = () => this.update({ loop: !this.clock.loop })
   speed = (speed: number) => {
-    for (const { video } of this.slots.values()) video.playbackRate = speed
     this.update({ speed })
+    for (const slot of this.slots.values()) if (slot.span) this.pace(slot)
   }
   step = (delta: number) => {
     const fps = this.project.canvas.fps
@@ -257,9 +266,9 @@ export class Player {
       this.level(t)
       const active = [...this.slots.values()].filter((s) => s.span)
       void Promise.all(
-        active.map(({ video }) => {
-          video.playbackRate = this.clock.speed
-          return video.play()
+        active.map((slot) => {
+          this.pace(slot)
+          return slot.video.play()
         }),
       ).then(() => {
         this.wall = performance.now()
@@ -292,7 +301,7 @@ export class Player {
       if (!slot || slot.video.readyState < 2 || slot.video.seeking) return at.from
       slot.span = at
       slot.cued = ''
-      slot.video.playbackRate = this.clock.speed
+      this.pace(slot)
       void slot.video.play().catch(() => {
         if (generation === this.generation) this.seek(this.clock.time, true)
       })
@@ -359,11 +368,10 @@ export class Player {
     for (const slot of active) {
       if (!slot.span || slot === master || slot.video.seeking || slot.video.ended) continue
       const drift = timeOf(slot.span, slot.video) - t
-      const { speed } = this.clock
-      if (Math.abs(drift) > 0.3 * US) slot.video.currentTime += -drift / US
-      else slot.video.playbackRate = Math.abs(drift) > 0.03 * US ? speed * (drift > 0 ? 0.95 : 1.05) : speed
+      if (Math.abs(drift) > 0.3 * US) slot.video.currentTime -= (drift * slot.span.clip.speed) / US
+      else this.pace(slot, Math.abs(drift) > 0.03 * US ? (drift > 0 ? 0.95 : 1.05) : 1)
     }
-    if (master) master.video.playbackRate = this.clock.speed
+    if (master) this.pace(master)
     this.level(t)
     this.cue(t)
     if (active.every((s) => !s.span || s.video.readyState >= 2)) this.draw(t)

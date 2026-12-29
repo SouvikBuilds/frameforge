@@ -15,7 +15,7 @@ import { audioParts, type OpenAsset } from '../audio/parts'
 import { mix, sampleAt } from '../audio/render'
 import { RATE } from '../audio/rate'
 import { compose, shownAt, titleAt, type Drawable } from '../renderer/compose'
-import { US, compile, frameUs, sampleTime, type MediaSpan } from '../timeline'
+import { US, compile, frameUs, sampleTime, sourceAt, type MediaSpan } from '../timeline'
 import { audioBitrate, type Job } from './options'
 import { relayFor } from './relay'
 
@@ -83,7 +83,7 @@ async function validate(file: Blob | ArrayBuffer, job: Job, total: number) {
 }
 function* sourceTimes(span: Omit<MediaSpan, 'kind'>, frame: number, fps: number) {
   for (let i = frame; frameUs(i, fps) < span.to; i++)
-    yield sampleTime(span.clip.inUs + frameUs(i, fps) - span.start, span.sourceOut, span.asset.firstUs)
+    yield sampleTime(sourceAt(span.clip, frameUs(i, fps)), span.sourceOut, span.asset.firstUs)
 }
 // Frames of one clip on consecutive output frames. The pool of two canvases bounds decoded memory.
 async function* spanFrames(span: Omit<MediaSpan, 'kind'>, open: OpenAsset, frame: number, fps: number) {

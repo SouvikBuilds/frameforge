@@ -108,7 +108,18 @@ const joinedClip = {
   // A cross-dissolve from the clip in front. It applies only while that clip still ends at this start.
   dissolve: z.strictObject({ fromId: id, us: z.int().positive().max(20_000_000) }).nullable(),
 }
-const clipSchema = z.strictObject({
+export const minSpeed = 0.25
+export const maxSpeed = 8
+/**
+ * The length on the timeline is stored, so edits at any speed stay exact to the microsecond there. The used
+ * part of the source is that length times the speed, rounded.
+ */
+const pace = {
+  durationUs: time.positive(),
+  speed: z.number().min(minSpeed).max(maxSpeed),
+  gain: z.number().min(0).max(2),
+}
+const flatClip = {
   ...oldClip,
   // A transition from the clip in front. It applies only while that clip still ends at this start.
   dissolve: z
@@ -118,7 +129,8 @@ const clipSchema = z.strictObject({
   motion: motionSchema,
   // How the picture mixes with the layers below.
   blend: z.enum(blends),
-})
+}
+const clipSchema = z.strictObject({ ...flatClip, ...pace })
 const animationSchema = z.strictObject({
   type: z.enum(['none', 'fade', 'slide', 'zoom', 'words']),
   us: z.int().min(0).max(10_000_000),
@@ -163,6 +175,7 @@ const joinedVideoTrackSchema = z.strictObject({
   ...oldVideoTrack,
   clips: z.array(z.strictObject(joinedClip)),
 })
+const flatVideoTrackSchema = z.strictObject({ ...oldVideoTrack, clips: z.array(z.strictObject(flatClip)) })
 // Before schema 8 movement had no keyframes, and clips had one kind of transition and no blend mode.
 const steadyVideoTrackSchema = z.strictObject({
   ...oldVideoTrack,
@@ -184,7 +197,7 @@ const titleTrackSchema = z.strictObject({
   clips: z.array(titleClipSchema),
 })
 const fade = z.int().min(0).max(600_000_000)
-const audioClipSchema = z.strictObject({
+const oldAudioClip = {
   id,
   assetId: id,
   startUs: time,
@@ -192,8 +205,9 @@ const audioClipSchema = z.strictObject({
   outUs: time,
   fadeInUs: fade,
   fadeOutUs: fade,
-})
-const audioTrackSchema = z.strictObject({
+}
+const audioClipSchema = z.strictObject({ ...oldAudioClip, ...pace })
+const audioTrack = {
   id,
   name: label,
   type: z.literal('audio'),
@@ -201,8 +215,10 @@ const audioTrackSchema = z.strictObject({
   muted: z.boolean(),
   solo: z.boolean(),
   gain: z.number().min(0).max(2),
-  clips: z.array(audioClipSchema),
-})
+}
+const audioTrackSchema = z.strictObject({ ...audioTrack, clips: z.array(audioClipSchema) })
+// Before schema 9 clips had no speed or volume.
+const oldAudioTrackSchema = z.strictObject({ ...audioTrack, clips: z.array(z.strictObject(oldAudioClip)) })
 const trackSchema = z.discriminatedUnion('type', [videoTrackSchema, titleTrackSchema, audioTrackSchema])
 /** Limit for each track type. */
 export const maxTracks = 8
@@ -221,7 +237,7 @@ const header = {
 const oldAssets = z.array(oldAssetSchema).max(2000)
 const schema = z
   .strictObject({
-    schemaVersion: z.literal(8),
+    schemaVersion: z.literal(9),
     ...header,
     assets: z.array(assetSchema).max(2000),
     sequence: z.strictObject({
@@ -256,9 +272,12 @@ const schema = z
           const asset = assets.get(c.assetId)
           if (!asset || c.inUs >= c.outUs || c.outUs > asset.duration || asset.kind !== track.type)
             fail('Invalid clip source range')
+          // Each edit rounds the source to whole microseconds.
+          if (Math.abs(c.outUs - c.inUs - c.durationUs * c.speed) > (c.speed === 1 ? 0 : 5000))
+            fail('Clip length does not match its speed')
         }
         if (c.startUs < end) fail('Clips on one track must be ordered and cannot overlap')
-        end = c.startUs + ('assetId' in c ? c.outUs - c.inUs : c.durationUs)
+        end = c.startUs + c.durationUs
       }
       if (end > maxTime) fail('Maximum sequence length is 24 hours')
     }
@@ -408,7 +427,7 @@ function upgrade3(value: unknown) {
 }
 // Schema 5 added cross-dissolves.
 function upgrade4(value: unknown) {
-  const track = z.discriminatedUnion('type', [oldVideoTrackSchema, oldTitleTrackSchema, audioTrackSchema])
+  const track = z.discriminatedUnion('type', [oldVideoTrackSchema, oldTitleTrackSchema, oldAudioTrackSchema])
   const old = z
     .object({ sequence: z.object({ tracks: z.array(track) }).loose() })
     .loose()
@@ -422,7 +441,11 @@ function upgrade4(value: unknown) {
 const upgrade5 = (value: unknown) => ({ ...z.looseObject({}).parse(value), schemaVersion: 6 })
 // Schema 7 added color, movement and title styles.
 function upgrade6(value: unknown) {
-  const track = z.discriminatedUnion('type', [joinedVideoTrackSchema, oldTitleTrackSchema, audioTrackSchema])
+  const track = z.discriminatedUnion('type', [
+    joinedVideoTrackSchema,
+    oldTitleTrackSchema,
+    oldAudioTrackSchema,
+  ])
   const old = z
     .object({ sequence: z.object({ tracks: z.array(track) }).loose() })
     .loose()
@@ -444,7 +467,7 @@ function upgrade7(value: unknown) {
   const track = z.discriminatedUnion('type', [
     steadyVideoTrackSchema,
     steadyTitleTrackSchema,
-    audioTrackSchema,
+    oldAudioTrackSchema,
   ])
   const old = z
     .object({ sequence: z.object({ tracks: z.array(track) }).loose() })
@@ -464,7 +487,26 @@ function upgrade7(value: unknown) {
   )
   return { ...old, schemaVersion: 8, sequence: { ...old.sequence, tracks } }
 }
-export const schemaVersion = 8
+// Schema 9 added speed and volume to clips with a media file.
+function upgrade8(value: unknown) {
+  const track = z.discriminatedUnion('type', [flatVideoTrackSchema, titleTrackSchema, oldAudioTrackSchema])
+  const old = z
+    .object({ sequence: z.object({ tracks: z.array(track) }).loose() })
+    .loose()
+    .parse(value)
+  const paced = <C extends { inUs: number; outUs: number }>(c: C) => ({
+    ...c,
+    durationUs: c.outUs - c.inUs,
+    speed: 1,
+    gain: 1,
+  })
+  const tracks = old.sequence.tracks.map((t) => {
+    if (t.type === 'video') return { ...t, clips: t.clips.map(paced) }
+    return t.type === 'audio' ? { ...t, clips: t.clips.map(paced) } : t
+  })
+  return { ...old, schemaVersion: 9, sequence: { ...old.sequence, tracks } }
+}
+export const schemaVersion = 9
 export const versionOf = (value: unknown) => z.object({ schemaVersion: z.int() }).parse(value).schemaVersion
 export function readProject(value: unknown): Project {
   const version = versionOf(value)
@@ -478,6 +520,7 @@ export function readProject(value: unknown): Project {
   if (version < 6) current = upgrade5(current)
   if (version < 7) current = upgrade6(current)
   if (version < 8) current = upgrade7(current)
+  if (version < 9) current = upgrade8(current)
   return schema.parse(current)
 }
 export const uid = () => crypto.randomUUID()

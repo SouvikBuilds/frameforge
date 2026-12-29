@@ -18,7 +18,9 @@ import type {
   Visual,
 } from '../../types/project'
 import {
+  maxSpeed,
   maxTracks,
+  minSpeed,
   newAudioTrack,
   newTitle,
   newTitleTrack,
@@ -37,7 +39,13 @@ export function sampleTime(sourceUs: number, outUs: number, firstUs: number) {
   return (Math.min(sourceUs + 1, outUs - 0.5) + firstUs) / US
 }
 export type AnyClip = Clip | AudioClip | TitleClip
-export const duration = (c: AnyClip) => ('assetId' in c ? c.outUs - c.inUs : c.durationUs)
+export const duration = (c: AnyClip) => c.durationUs
+/** Source time that a clip shows at a timeline time. */
+export const sourceAt = (c: Clip | AudioClip, t: number) => c.inUs + Math.round((t - c.startUs) * c.speed)
+/** Unused source in front of and behind a clip, in timeline time. */
+const spareHead = (c: Clip | AudioClip) => Math.floor(c.inUs / c.speed)
+const spareTail = (c: Clip | AudioClip, sourceLength: number) =>
+  Math.floor((sourceLength - c.outUs) / c.speed)
 export const clamp = (n: number, min: number, max: number) => Math.max(min, Math.min(n, max))
 export function timecode(t: number, fps: number) {
   const f = frameAt(Math.max(0, t), fps)
@@ -112,10 +120,10 @@ function dissolves(clips: readonly Clip[], assets: Assets) {
       halves.push(0)
       return
     }
-    const spare = assets.get(previous.assetId)!.duration - previous.outUs
+    const spare = spareTail(previous, assets.get(previous.assetId)!.duration)
     const free = duration(previous) - halves[i - 1]!
     halves.push(
-      Math.max(0, Math.min(Math.floor(clip.dissolve.us / 2), spare, clip.inUs, free, duration(clip))),
+      Math.max(0, Math.min(Math.floor(clip.dissolve.us / 2), spare, spareHead(clip), free, duration(clip))),
     )
   })
   return halves
@@ -126,11 +134,11 @@ const reach = (clip: Clip | AudioClip, lead = 0, tail = 0) => ({
   tail,
   from: clip.startUs - lead,
   to: clipEnd(clip) + tail,
-  sourceIn: clip.inUs - lead,
-  sourceOut: clip.outUs + tail,
+  sourceIn: clip.inUs - Math.round(lead * clip.speed),
+  sourceOut: clip.outUs + Math.round(tail * clip.speed),
 })
 /** Clips of a lane that are active at t. There are two during a dissolve, the outgoing one first. */
-function playing<S extends { from: number; to: number; start: number; clip: { inUs: number } }>(
+function playing<S extends { from: number; to: number; start: number; clip: Clip | AudioClip }>(
   { spans, locate }: { spans: S[]; locate: (t: number) => number },
   t: number,
 ) {
@@ -138,7 +146,7 @@ function playing<S extends { from: number; to: number; start: number; clip: { in
   return spans
     .slice(Math.max(0, i - 1), i + 2)
     .filter((s) => t >= s.from && t < s.to)
-    .map((s) => ({ ...s, sourceUs: s.clip.inUs + t - s.start }))
+    .map((s) => ({ ...s, sourceUs: sourceAt(s.clip, t) }))
 }
 function compileVideo(track: VideoTrack, trackIndex: number, assets: Assets, soloed: boolean) {
   const halves = dissolves(track.clips, assets)
@@ -162,7 +170,7 @@ function compileVideo(track: VideoTrack, trackIndex: number, assets: Assets, sol
   )
   function evaluate(t: number) {
     const span = lane.at(t)
-    return span && { ...span, sourceUs: span.clip.inUs + t - span.start }
+    return span && { ...span, sourceUs: sourceAt(span.clip, t) }
   }
   function layer(t: number) {
     const [first, second] = playing(lane, t)
@@ -203,7 +211,7 @@ function compileAudio(track: AudioTrack, trackIndex: number, assets: Assets, sol
   )
   function evaluate(t: number) {
     const span = lane.at(t)
-    return span && { ...span, sourceUs: span.clip.inUs + t - span.start }
+    return span && { ...span, sourceUs: sourceAt(span.clip, t) }
   }
   return {
     ...lane,
@@ -332,7 +340,7 @@ function editableTitle(p: Project, id: string) {
 /** Keeps keyframes on the same picture when the start of their clip moves by delta. */
 function shiftKeys(clip: AnyClip, delta: number) {
   if (delta && 'motion' in clip && clip.motion && 'keys' in clip.motion)
-    clip.motion = { keys: clip.motion.keys.map((k) => ({ ...k, at: k.at - delta })) }
+    clip.motion = { keys: clip.motion.keys.map((k) => ({ ...k, at: Math.round(k.at - delta) })) }
 }
 // Titles and audio are timed to the picture, so an edit to one never shifts the others.
 function ripple(track: Track, from: number, delta: number) {
@@ -359,6 +367,7 @@ const copyOf = (clip: AnyClip): AnyClip =>
           id: uid(),
           title: { ...clip.title, enter: { ...clip.title.enter }, exit: { ...clip.title.exit } },
         }
+const normalPace = (durationUs: number) => ({ durationUs, speed: 1, gain: 1 })
 /** Add an asset at the end of a track, or in the free gap nearest to a requested time. */
 export function append(p: Project, assetId: string, trackId?: string, at?: number) {
   const { tracks } = p.sequence
@@ -383,6 +392,7 @@ export function append(p: Project, assetId: string, trackId?: string, at?: numbe
     startUs,
     inUs: 0,
     outUs: asset.duration,
+    ...normalPace(asset.duration),
     visual: newVisual(),
     dissolve: null,
     look: newLook(),
@@ -408,10 +418,11 @@ export function split(p: Project, id: string, offset: number) {
     }
   }
   next.startUs = clip.startUs + offset
-  if ('assetId' in clip && 'assetId' in next) clip.outUs = next.inUs = clip.inUs + offset
-  else if ('title' in clip && 'title' in next) {
-    next.durationUs = clip.durationUs - offset
-    clip.durationUs = offset
+  if ('assetId' in clip && 'assetId' in next)
+    clip.outUs = next.inUs = clamp(sourceAt(clip, next.startUs), clip.inUs + 1, clip.outUs - 1)
+  next.durationUs = clip.durationUs - offset
+  clip.durationUs = offset
+  if ('title' in clip && 'title' in next) {
     // The text stays on screen across the cut.
     clip.title.exit.type = next.title.enter.type = 'none'
   }
@@ -423,7 +434,7 @@ export function split(p: Project, id: string, offset: number) {
   clips.splice(index + 1, 0, next)
   return next.id
 }
-/** Trims ripple later clips on the same track. Other tracks stay in place. */
+/** Trims one edge in source time. They ripple later clips on the same track. Other tracks stay in place. */
 export function trim(p: Project, id: string, edge: 'inUs' | 'outUs', time: number) {
   const at = editableVideo(p, id)
   if (!at || !Number.isFinite(time)) return
@@ -431,12 +442,13 @@ export function trim(p: Project, id: string, edge: 'inUs' | 'outUs', time: numbe
   const asset = p.assets.find((a) => a.id === clip.assetId)!
   const before = duration(clip),
     sourceIn = clip.inUs
-  const gap = Math.min(before, frameUs(1, p.canvas.fps))
+  const gap = Math.min(clip.outUs - clip.inUs, Math.round(frameUs(1, p.canvas.fps) * clip.speed))
   clip[edge] =
     edge === 'inUs'
       ? clamp(Math.round(time), 0, clip.outUs - gap)
       : clamp(Math.round(time), clip.inUs + gap, asset.duration)
-  shiftKeys(clip, clip.inUs - sourceIn)
+  clip.durationUs = Math.max(1, Math.round((clip.outUs - clip.inUs) / clip.speed))
+  shiftKeys(clip, (clip.inUs - sourceIn) / clip.speed)
   ripple(track, index + 1, duration(clip) - before)
 }
 /** Whether a clip starts exactly where the clip in front of it ends. */
@@ -458,22 +470,26 @@ export function setDissolve(p: Project, id: string, us: number) {
   const assets = new Map(p.assets.map((a) => [a.id, a]))
   const previous = clips[index - 1]!
   const halves = dissolves(clips, assets)
-  const spare = assets.get(previous.assetId)!.duration - previous.outUs
+  const spare = spareTail(previous, assets.get(previous.assetId)!.duration),
+    head = spareHead(clip)
   // Shortening a clip gives source for the overlap but also uses up its length.
   const limit = (room: number, unused: number) => (room <= unused ? room : (room + unused) / 2)
   const most = Math.min(
     us / 2,
     10 * US,
     limit(duration(previous) - halves[index - 1]!, spare),
-    limit(duration(clip) - (halves[index + 1] ?? 0), clip.inUs),
+    limit(duration(clip) - (halves[index + 1] ?? 0), head),
   )
   const { fps } = p.canvas
   const half = frameUs(Math.floor((most * fps) / US + 0.01), fps)
   if (half <= 0) throw Error('These clips are too short for a transition.')
   const cutOut = Math.max(0, half - spare),
-    cutIn = Math.max(0, half - clip.inUs)
-  previous.outUs -= cutOut
-  clip.inUs += cutIn
+    cutIn = Math.max(0, half - head)
+  // Rounded up, so there is never a microsecond too little for the overlap.
+  previous.outUs -= Math.ceil(cutOut * previous.speed)
+  previous.durationUs -= cutOut
+  clip.inUs += Math.ceil(cutIn * clip.speed)
+  clip.durationUs -= cutIn
   shiftKeys(clip, cutIn)
   clip.startUs -= cutOut
   ripple(at.track, index + 1, -cutOut - cutIn)
@@ -652,11 +668,38 @@ export function addAudio(p: Project, assetId: string, wanted: number, trackId?: 
     startUs,
     inUs: 0,
     outUs: asset.duration,
+    ...normalPace(asset.duration),
     fadeInUs: 0,
     fadeOutUs: 0,
   }
   insert(clips, clip)
   return clip.id
+}
+/**
+ * Plays the same part of the source faster or slower. Later video clips on the track close up or make room.
+ * Keyframes stay on the same picture.
+ */
+export function setSpeed(p: Project, id: string, wanted: number) {
+  const at = editable(p, id)
+  if (!at || !('assetId' in at.clip) || !Number.isFinite(wanted)) return
+  const { track, index, clip, clips } = at
+  const speed = clamp(wanted, minSpeed, maxSpeed),
+    before = duration(clip),
+    after = Math.max(1, Math.round((clip.outUs - clip.inUs) / speed))
+  // Audio keeps its place on the timeline, so nothing makes room for it.
+  if (track.type === 'audio' && clip.startUs + after > (clips[index + 1]?.startUs ?? Infinity))
+    throw Error('At this speed the clip would run into the next one. Move that clip first.')
+  if ('motion' in clip && clip.motion && 'keys' in clip.motion) {
+    const scale = clip.speed / speed
+    clip.motion = { keys: clip.motion.keys.map((k) => ({ ...k, at: Math.round(k.at * scale) })) }
+  }
+  clip.speed = speed
+  clip.durationUs = after
+  ripple(track, index + 1, after - before)
+}
+export function setGain(p: Project, id: string, gain: number) {
+  const at = editable(p, id)
+  if (at && 'gain' in at.clip) at.clip.gain = clamp(gain, 0, 2)
 }
 export function setFades(p: Project, id: string, patch: Partial<Pick<AudioClip, 'fadeInUs' | 'fadeOutUs'>>) {
   const at = editable(p, id)
@@ -679,18 +722,18 @@ export function moveEdge(p: Project, id: string, edge: 'start' | 'end', wanted: 
     previous = clips[index - 1],
     source = 'assetId' in clip ? p.assets.find((a) => a.id === clip.assetId)!.duration : Infinity
   if (edge === 'start') {
-    const earliest = 'assetId' in clip ? clip.startUs - clip.inUs : 0
+    const earliest = 'assetId' in clip ? clip.startUs - spareHead(clip) : 0
     const start = clamp(Math.round(wanted), Math.max(earliest, previous ? clipEnd(previous) : 0), end - gap)
-    if ('assetId' in clip) clip.inUs += start - clip.startUs
-    else clip.durationUs = end - start
+    if ('assetId' in clip) clip.inUs = clamp(sourceAt(clip, start), 0, clip.outUs - 1)
+    clip.durationUs = end - start
     shiftKeys(clip, start - clip.startUs)
     clip.startUs = start
   } else {
-    const latest = 'assetId' in clip ? clip.startUs + source - clip.inUs : Infinity
+    const latest = 'assetId' in clip ? end + spareTail(clip, source) : Infinity
     const limit = Math.min(clips[index + 1]?.startUs ?? Infinity, latest)
     const length = clamp(Math.round(wanted), clip.startUs + gap, limit) - clip.startUs
-    if ('assetId' in clip) clip.outUs = clip.inUs + length
-    else clip.durationUs = length
+    if ('assetId' in clip) clip.outUs = clamp(sourceAt(clip, clip.startUs + length), clip.inUs + 1, source)
+    clip.durationUs = length
   }
 }
 /** Titles go on top, new video goes above other video, and new audio goes below other audio. */

@@ -32,6 +32,10 @@ Click the quote marks in the timeline toolbar, search by word, author or topic, 
 
 Click the captions button in the timeline toolbar, choose the spoken language and the track with the voice, and click **Create subtitles**. The first time, this downloads a speech model (110 MB for English, 1.1 GB for Bengali). Recognition runs on your computer and the sound is not uploaded. Check the text before you publish it. To restyle all subtitles, change one and click **Use this style on the whole track**.
 
+### Speed and volume
+
+Select a video or audio clip and use **Speed and volume** in the Inspector. Speed goes from 25 to 800 percent and voices keep their pitch. Volume goes from 0 to 200 percent and applies to that clip only.
+
 ### Keyframes, transitions and blending
 
 Select a clip and set **Movement** to **Keyframes**. Move the playhead, change a value, and the editor adds a keyframe there. Diamonds on the clip show the keyframes. **Speed to next** sets how the movement starts and stops. To change a transition, add a cross-dissolve, select the second clip and choose another **Transition**. **Blend mode** mixes a clip with the tracks below it.

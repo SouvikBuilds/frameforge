@@ -213,8 +213,27 @@ New folder. No existing project was changed. The plan and module boundaries are 
 * Firefox is untested. The Playwright build of Firefox did not start on this Mac. `BROWSER=firefox` selects it in suites that use `e2e/helpers.mjs`. `workflow.mjs` always starts Chrome.
 * Keyframes cover movement only, not color, volume or text style.
 
+## Clip speed and volume complete
+
+### Implemented
+
+* Schema 9, with a migration from 8 and the fixture `project-v8.json`. The backup record is `before-schema-9:<id>`.
+* Video and audio clips have `durationUs`, `speed` (0.25 to 8) and `gain` (0 to 2). The timeline length is stored, so edits stay exact at any speed. `sourceAt` maps timeline time to source time for preview and export.
+* A speed change moves later video clips on the track. Audio never moves, so a change that would overlap the next audio clip is refused with a message.
+* Pitch is kept. The preview uses the browser for this and export uses `src/engine/audio/stretch.ts`.
+
+### Verified
+
+* 103 unit tests, both builds, thirteen Chrome suites and `test:outputs`. The new `speed` suite checks frames, pitch and loudness at 50 and 200 percent in preview and export, and the pace of playback at 50 percent.
+
+### Known limitations
+
+* The stretching was measured with test tones, not judged by ear on speech or music. Preview and export use different algorithms, so they can sound slightly different.
+* Slow motion repeats frames. It does not create new ones in between.
+* No reverse playback, freeze frames or gradual speed changes.
+
 ### Next milestone
 
-Clip speed and volume, then removal of silent parts.
+Removal of silent parts.
 
 Later phases continue in the order given in CLAUDE_HANDOFF.md. Phase 8 cloud work requires an explicit request.

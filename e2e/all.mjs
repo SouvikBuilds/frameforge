@@ -15,6 +15,7 @@ const suites = [
   'effects',
   'keyframes',
   'blend',
+  'speed',
 ]
 const codes = await Promise.all(
   suites.map(
