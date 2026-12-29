@@ -88,6 +88,33 @@ try {
   await choose('Speed to next', 'hold')
   await page.screenshot({ path: dir + '/keyframes-ui.png' })
   const keyed = await exported('keyed')
+
+  // The graph: a drag moves the second keyframe up by a third of the scale, and one undo brings it back.
+  await choose('Graph', 'x')
+  const point = page.locator('.graph').last().locator('circle').nth(1)
+  const label = () => point.getAttribute('aria-label')
+  const start = await label()
+  await point.scrollIntoViewIfNeeded()
+  const spot = await point.boundingBox()
+  await page.mouse.move(spot.x + spot.width / 2, spot.y + spot.height / 2)
+  await page.mouse.down()
+  await page.mouse.move(spot.x + spot.width / 2 + 15, spot.y + 25, { steps: 4 })
+  await page.mouse.move(spot.x + spot.width / 2 + 30, spot.y + 40, { steps: 4 })
+  await page.mouse.up()
+  const moved = await label()
+  report.graph = [start, moved]
+  const read = (text) => text.match(/-?[\d.]+(?= s|%)/g).map(Number)
+  assert.ok(
+    read(moved)[0] > read(start)[0] + 0.1 && read(moved)[1] < read(start)[1] - 3,
+    start + ' to ' + moved,
+  )
+  await page.screenshot({ path: dir + '/graph-ui.png' })
+  await point.press('ArrowLeft')
+  assert.ok(read(await label())[0] < read(moved)[0], 'The arrow key did not move the point')
+  await page.evaluate(() => document.activeElement?.blur())
+  await page.keyboard.press('ControlOrMeta+z')
+  await page.keyboard.press('ControlOrMeta+z')
+  assert.equal(await label(), start)
   report.keys = []
   for (const [frame, x, width] of [
     [0, 200, 80],

@@ -4,6 +4,9 @@ import { stretch } from '../engine/audio/stretch'
 import {
   append,
   clipEnd,
+  frameUs,
+  moveKey,
+  moveLevel,
   compile,
   insertFreeze,
   poseAt,
@@ -205,5 +208,32 @@ describe('color points', () => {
     setColor(p, ids[0], US, null)
     expect(clips[0]!.colors).toEqual([])
     expect(clips[0]!.look.brightness).toBe(0.4)
+  })
+})
+describe('graph', () => {
+  it('moves keyframes on whole frames and never past another one', () => {
+    const { p, ids } = scene()
+    const clip = ids[0]
+    setKey(p, clip, 0, { scale: 1 })
+    setKey(p, clip, 2 * US, { scale: 2 })
+    setKey(p, clip, 3.5 * US, { scale: 1 })
+    moveKey(p, clip, 1, 2.51 * US, { scale: 3 })
+    const span = compile(p).videos[0]!.spans[0]!
+    expect(poseAt(span.clip, 2.5 * US).scale).toBeCloseTo(3, 6)
+    moveKey(p, clip, 1, 9 * US, {})
+    moveKey(p, clip, 0, -US, {})
+    const { motion } = compile(p).videos[0]!.spans[0]!.clip
+    expect(motion && 'keys' in motion && motion.keys.map((k) => k.at)).toEqual([0, frameUs(83, 24), 3.5 * US])
+  })
+  it('moves volume points', () => {
+    const { p, ids } = scene()
+    const music = ids[0]
+    setLevel(p, music, 0, 1)
+    setLevel(p, music, 2 * US, 0.5)
+    moveLevel(p, music, 1, 3 * US, 3)
+    expect(compile(p).sources[0]!.spans[0]!.clip.levels).toEqual([
+      { at: 0, gain: 1 },
+      { at: 3 * US, gain: 2 },
+    ])
   })
 })

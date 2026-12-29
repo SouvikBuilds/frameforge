@@ -718,6 +718,39 @@ export function setKey(p: Project, id: string, at: number, patch: Partial<Omit<K
   }
   clip.motion = { keys: keys.sort((a, b) => a.at - b.at) }
 }
+/** The nearest whole frame inside a clip that keeps a point between its neighbours. */
+export function placeFor(
+  p: Project,
+  clip: AnyClip,
+  points: readonly { at: number }[],
+  index: number,
+  at: number,
+) {
+  const { fps } = p.canvas
+  const frame = frameUs(1, fps)
+  const low = Math.max(0, (points[index - 1]?.at ?? -Infinity) + frame),
+    high = Math.min(duration(clip) - frame, (points[index + 1]?.at ?? Infinity) - frame)
+  // Too little room between the neighbours.
+  if (low > high) return points[index]!.at
+  const start = clip.startUs
+  return clamp(frameUs(Math.round(((start + at) * fps) / US), fps) - start, Math.ceil(low), Math.floor(high))
+}
+/** Moves one keyframe in time and changes its values. It never passes another keyframe. */
+export function moveKey(p: Project, id: string, index: number, at: number, patch: Partial<State>) {
+  const found = editable(p, id)
+  if (!found || !('motion' in found.clip) || !Number.isFinite(at)) return
+  const { clip } = found
+  const keys = clip.motion && 'keys' in clip.motion ? clip.motion.keys : []
+  if (keys[index]) Object.assign(keys[index], patch, { at: placeFor(p, clip, keys, index, at) })
+}
+/** Moves one volume point in the same way. */
+export function moveLevel(p: Project, id: string, index: number, at: number, gain: number) {
+  const found = editable(p, id)
+  if (!found || !('levels' in found.clip) || !Number.isFinite(at)) return
+  const { clip } = found,
+    level = clip.levels[index]
+  if (level) Object.assign(level, { at: placeFor(p, clip, clip.levels, index, at), gain: clamp(gain, 0, 2) })
+}
 /** Removes one keyframe. Movement ends with the last one. */
 export function removeKey(p: Project, id: string, at: number) {
   const found = editable(p, id)

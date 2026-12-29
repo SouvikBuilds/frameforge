@@ -301,6 +301,35 @@ New folder. No existing project was changed. The plan and module boundaries are 
 * The strength and choice of a color style (LUT) cannot change over time. Text style has no keyframes.
 * Firefox is untested.
 
+## Graph editor and preview measurement
+
+### Implemented
+
+* A graph for movement keyframes (zoom, offsets, rotation, opacity) and volume points in `src/components/inspector/Graph.tsx`. Points move by dragging or with the arrow keys, on whole frames and never past each other. A drag is one undo step.
+
+### Verified
+
+* 141 unit tests, both builds and the drag, arrow key and undo checks in `e2e/keyframes.mjs`.
+* `node e2e/smoothness.mjs project.json folder` plays a project for 21 seconds and measures the preview. The 44-clip vertical short lost about 0.25 s in total, and no picture stood still for more than 0.1 s. Two 4K layers with a cut every 2 seconds had one still of 0.2 s and none of the others reached 0.1 s.
+
+### Decisions
+
+* The preview engine stays. The measurements give no reason to replace it with WebCodecs and WebGPU.
+* Edit suggestions were dropped at the user's request, because the user wants to deploy the site.
+
+### Known limitations
+
+* The graph has no curve handles. **Speed to next** sets the shape between keyframes. Color points have no graph.
+* The preview was measured on one Mac only.
+* Firefox is untested.
+
+### Deployment settings
+
+* MIT license added.
+* The content rules in `vercel.json` blocked quotes, subtitles and background removal. They now allow GitHub raw files, jsDelivr and Hugging Face, and compiling WebAssembly. A new download address must be added there too.
+* `node e2e/site.mjs` serves `dist` with these rules and uses the real downloads. A clean copy installed with `npm ci` and built with `npm run build:web` passed: quotes, background removal, English subtitles and an MP4 export.
+* Not tested on Vercel itself.
+
 ### Next milestone
 
-From the plan, AI edit suggestions, a WebCodecs and WebGPU preview and a graph editor for keyframes are not built. Phase 8 cloud work and deployment need an explicit request. Useful next: test Firefox by hand, and try the sound tools on real recordings.
+The user deploys on Vercel. Afterwards check quotes, subtitles and an export on the live address. Phase 8 cloud work needs an explicit request.

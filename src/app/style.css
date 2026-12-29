@@ -1099,6 +1099,36 @@ dialog small {
 .check-field {
   cursor: pointer;
 }
+.graph svg {
+  display: block;
+  width: 100%;
+  background: var(--inset);
+  border: var(--rule);
+  border-radius: 6px;
+  touch-action: none;
+}
+.graph polyline {
+  fill: none;
+  stroke: var(--muted);
+  stroke-width: 1.5;
+}
+.graph line {
+  stroke: var(--orange);
+  opacity: 0.6;
+}
+.graph circle {
+  fill: var(--orange);
+  cursor: grab;
+}
+.graph circle:focus-visible {
+  outline: none;
+  stroke: var(--text);
+  stroke-width: 2;
+}
+.graph span {
+  color: var(--muted);
+  font-size: 11px;
+}
 .tool-buttons {
   display: flex;
   flex-direction: column;

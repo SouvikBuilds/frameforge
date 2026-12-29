@@ -12,6 +12,7 @@ import {
   pointAt,
   pointGain,
   setClear,
+  moveLevel,
   setLevel,
   setLevels,
   setLook,
@@ -29,6 +30,7 @@ import {
   type VideoAsset,
 } from '../../types/project'
 import { Button } from '../ui/button'
+import { Graph } from './Graph'
 import { NumberField, SliderField } from './fields'
 
 const shapeNames: Record<Mask['shape'], string> = {
@@ -210,6 +212,20 @@ function VolumePoints({ clip, locked }: { clip: Clip | AudioClip; locked: boolea
   const local = time - clip.startUs
   const level = pointGain(clip, time)
   const put = (gain: number | null) => change((p) => setLevel(p, clip.id, local, gain))
+  const graph = (
+    <Graph
+      name="Volume"
+      clip={clip}
+      points={clip.levels.map((l) => ({ at: l.at, value: 100 * l.gain }))}
+      valueAt={(t) => 100 * pointGain(clip, t)}
+      limits={[0, 200]}
+      least={100}
+      unit="%"
+      locked={locked}
+      move={(index, at, value, merge) => change((p) => moveLevel(p, clip.id, index, at, value / 100), merge)}
+      add={(at, value) => change((p) => setLevel(p, clip.id, at, value / 100))}
+    />
+  )
   return (
     <>
       <NumberField
@@ -230,6 +246,7 @@ function VolumePoints({ clip, locked }: { clip: Clip | AudioClip; locked: boolea
         add={() => put(level)}
         remove={() => put(null)}
       />
+      {clip.levels.length > 0 && graph}
       <p className="hint">
         Add a point, move the playhead and change the volume there. The volume changes evenly between points.
       </p>

@@ -1,4 +1,4 @@
-import { useRef } from 'react'
+import { useRef, useState } from 'react'
 import {
   SlidersHorizontal,
   Clapperboard,
@@ -23,6 +23,7 @@ import {
   AlignRight,
 } from 'lucide-react'
 import { Button } from '../ui/button'
+import { Graph } from './Graph'
 import { Field, NumberField, SliderField } from './fields'
 import {
   FollowPanel,
@@ -50,6 +51,7 @@ import {
   setGain,
   setSpeed,
   setKey,
+  moveKey,
   setTransition,
   relocate,
   setDissolve,
@@ -632,6 +634,44 @@ function LookPanel({ clip, locked }: { clip: Clip; locked: boolean }) {
   )
 }
 type KeyProps = { clip: Clip | TitleClip; canvas: Project['canvas']; locked: boolean }
+const channels = {
+  scale: { name: 'Zoom', limits: [5, 2000], least: 50, unit: '%' },
+  x: { name: 'Offset X', limits: [-1000, 1000], least: 50, unit: '%' },
+  y: { name: 'Offset Y', limits: [-1000, 1000], least: 50, unit: '%' },
+  rotation: { name: 'Rotation', limits: [-3600, 3600], least: 90, unit: '°' },
+  opacity: { name: 'Opacity', limits: [0, 100], least: 100, unit: '%' },
+} as const
+type Channel = keyof typeof channels
+/** The keyframes of one value as a curve. */
+function KeyGraph({ clip, keys, locked }: { clip: Clip | TitleClip; keys: readonly Key[]; locked: boolean }) {
+  const [channel, choose] = useState<Channel>('scale')
+  const factor = channel === 'rotation' ? 1 : 100
+  return (
+    <>
+      <div className="field">
+        <label htmlFor="graph">Graph</label>
+        <select id="graph" value={channel} onChange={(e) => choose(e.target.value as Channel)}>
+          {Object.entries(channels).map(([key, { name }]) => (
+            <option key={key} value={key}>
+              {name}
+            </option>
+          ))}
+        </select>
+      </div>
+      <Graph
+        {...channels[channel]}
+        clip={clip}
+        points={keys.map((k) => ({ at: k.at, value: k[channel] * factor }))}
+        valueAt={(t) => poseAt(clip, t)[channel] * factor}
+        locked={locked}
+        move={(index, at, value, merge) =>
+          change((p) => moveKey(p, clip.id, index, at, { [channel]: value / factor }), merge)
+        }
+        add={(at, value) => change((p) => setKey(p, clip.id, at, { [channel]: value / factor }))}
+      />
+    </>
+  )
+}
 /** Edits the values at the playhead. Changing one between two keyframes adds a keyframe there. */
 function KeyPanel({ clip, canvas, locked }: KeyProps) {
   const { time } = useClock()
@@ -719,6 +759,7 @@ function KeyPanel({ clip, canvas, locked }: KeyProps) {
           ))}
         </select>
       </div>
+      <KeyGraph clip={clip} keys={keys} locked={locked} />
       <p className="hint">
         {inside
           ? 'Move the playhead and change a value. A keyframe is added there.'

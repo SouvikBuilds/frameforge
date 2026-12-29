@@ -47,6 +47,8 @@ These tools, except the volume points, make a new file in the media panel. The o
 
 Select a clip and set **Movement** to **Keyframes**. Move the playhead, change a value, and the editor adds a keyframe there. Diamonds on the clip show the keyframes. **Speed to next** sets how the movement starts and stops. To change a transition, add a cross-dissolve, select the second clip and choose another **Transition**. **Blend mode** mixes a clip with the tracks below it.
 
+The **Graph** shows one value of the keyframes as a curve. Drag a point to change its time and value, or double-click to add one. Volume points have the same graph.
+
 To change colors over time, click **Add color point** under **Color**, move the playhead and change a color.
 
 ### Silent parts, music and voice
@@ -118,4 +120,4 @@ The two end-to-end paths and file checks use FFmpeg and FFprobe on the developer
 
 The optional build variable **VITE_APP_NAME** sets the visible brand and document title. No other variables or secrets are required. Vite variables are public. The Vercel configuration sets security headers, worker access, isolated origins, WebAssembly MIME type and cache policy for hashed assets. There is one route at the site root. Publish only **dist/**. Deployment has not been tested on a remote host.
 
-Runtime notices and source links are in [third-party notices](public/third-party-notices.txt). Review redistribution and codec licensing before commercial distribution. See [architecture](ARCHITECTURE.md), [verification](docs/verification/README.md) and [progress](PROGRESS.md) for tradeoffs, test boundaries and next steps.
+FrameForge is available under the [MIT license](LICENSE). The libraries and fonts in it keep their own licenses. Runtime notices and source links are in [third-party notices](public/third-party-notices.txt). Review redistribution and codec licensing before commercial distribution. See [architecture](ARCHITECTURE.md), [verification](docs/verification/README.md) and [progress](PROGRESS.md) for tradeoffs, test boundaries and next steps.
