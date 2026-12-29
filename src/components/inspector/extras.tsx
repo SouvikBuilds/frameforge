@@ -1,9 +1,22 @@
 import { useRef } from 'react'
-import { Circle, Crosshair, Wand2 } from 'lucide-react'
+import { ChevronLeft, ChevronRight, Circle, Crosshair, Diamond, Trash2, Wand2 } from 'lucide-react'
 import { change, copyClip, evenOut, followObject, removeLight, useEditor } from '../../stores/editor'
 import { media } from '../../engine/media/library'
 import { styles } from '../../engine/renderer/resources'
-import { setClear, setLevels, setLook, setMask } from '../../engine/timeline'
+import { useClock } from '../../hooks/useClock'
+import { player } from '../../engine/playback/player'
+import { curves, type Curve } from '../../engine/tools/retime'
+import {
+  clipEnd,
+  frameUs,
+  pointAt,
+  pointGain,
+  setClear,
+  setLevel,
+  setLevels,
+  setLook,
+  setMask,
+} from '../../engine/timeline'
 import {
   maskShapes,
   type AudioClip,
@@ -151,6 +164,103 @@ export function StyleField({ id, look, locked }: { id: string; look: Look; locke
     </>
   )
 }
+type PointProps = {
+  /** What a point holds, such as volume. */
+  name: string
+  clip: Clip | AudioClip
+  points: readonly { at: number }[]
+  locked: boolean
+  add: () => void
+  remove: () => void
+}
+/** Buttons that add, delete and visit the points of a clip. */
+export function PointRow({ name, clip, points, locked, add, remove }: PointProps) {
+  const { time } = useClock()
+  const project = useEditor((s) => s.history.project)
+  const end = clipEnd(clip),
+    local = time - clip.startUs
+  const off = locked || time < clip.startUs || time >= end
+  const current = pointAt(project, points, local)
+  const half = frameUs(1, project.canvas.fps) / 2
+  const seen = points.filter((l) => l.at >= 0 && clip.startUs + l.at < end)
+  const previous = seen.findLast((l) => l.at < local - half),
+    next = seen.find((l) => l.at > local + half)
+  const go = (point?: { at: number }) => point && player.seek(clip.startUs + point.at)
+  return (
+    <div className="row key-row">
+      <Button title={'Previous ' + name + ' point'} disabled={!previous} onClick={() => go(previous)}>
+        <ChevronLeft />
+      </Button>
+      <Button size="sm" disabled={off || !!current} onClick={add}>
+        <Diamond />
+        Add {name} point
+      </Button>
+      <Button title={'Delete ' + name + ' point'} disabled={off || !current} onClick={remove}>
+        <Trash2 />
+      </Button>
+      <Button title={'Next ' + name + ' point'} disabled={!next} onClick={() => go(next)}>
+        <ChevronRight />
+      </Button>
+    </div>
+  )
+}
+/** Volume at the playhead. Between two points the volume changes evenly. */
+function VolumePoints({ clip, locked }: { clip: Clip | AudioClip; locked: boolean }) {
+  const { time } = useClock()
+  const local = time - clip.startUs
+  const level = pointGain(clip, time)
+  const put = (gain: number | null) => change((p) => setLevel(p, clip.id, local, gain))
+  return (
+    <>
+      <NumberField
+        key={local}
+        label="Volume at playhead"
+        unit="%"
+        min={0}
+        max={200}
+        disabled={locked || local < 0 || time >= clipEnd(clip)}
+        value={level * 100}
+        commit={(n) => put(n / 100)}
+      />
+      <PointRow
+        name="volume"
+        clip={clip}
+        points={clip.levels}
+        locked={locked}
+        add={() => put(level)}
+        remove={() => put(null)}
+      />
+      <p className="hint">
+        Add a point, move the playhead and change the volume there. The volume changes evenly between points.
+      </p>
+    </>
+  )
+}
+export function RetimeTools({ locked }: { locked: boolean }) {
+  return (
+    <>
+      <div className="field">
+        <label htmlFor="gradual">Gradual speed</label>
+        <select
+          id="gradual"
+          disabled={locked}
+          value=""
+          onChange={(e) => copyClip('ramp', e.target.value as Curve)}
+        >
+          <option value="">Choose…</option>
+          {Object.entries(curves).map(([curve, label]) => (
+            <option key={curve} value={curve}>
+              {label}
+            </option>
+          ))}
+        </select>
+      </div>
+      <Button size="md" variant="outline" disabled={locked} onClick={() => copyClip('reverse')}>
+        Play backwards
+      </Button>
+    </>
+  )
+}
 export function SoundTools({ clip, locked }: { clip: Clip | AudioClip; locked: boolean }) {
   return (
     <>
@@ -163,9 +273,15 @@ export function SoundTools({ clip, locked }: { clip: Clip | AudioClip; locked: b
           onChange={(e) => change((p) => setClear(p, clip.id, e.target.checked))}
         />
       </label>
-      <Button size="md" variant="outline" disabled={locked} onClick={evenOut}>
-        Set a good volume
-      </Button>
+      <div className="tool-buttons">
+        <Button size="md" variant="outline" disabled={locked} onClick={() => copyClip('denoise')}>
+          Remove noise
+        </Button>
+        <Button size="md" variant="outline" disabled={locked} onClick={evenOut}>
+          Set a good volume
+        </Button>
+      </div>
+      <VolumePoints clip={clip} locked={locked} />
       {clip.levels.length > 0 && (
         <Button
           size="md"
@@ -195,6 +311,9 @@ export function VideoTools({ asset, locked }: { asset: VideoAsset; locked: boole
       </Button>
       <Button size="md" variant="outline" disabled={locked || !entry} onClick={() => copyClip('steady')}>
         Steady the shot
+      </Button>
+      <Button size="md" variant="outline" disabled={locked || !entry} onClick={() => copyClip('freeze')}>
+        Freeze this frame
       </Button>
       {entry?.light ? (
         <Button size="md" variant="outline" onClick={() => void removeLight(asset)}>

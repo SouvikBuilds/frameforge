@@ -38,7 +38,7 @@ export const frameUs = (frame: number, fps: number) => Math.round((frame * US) /
 const drift = 20
 /** Frames in a video of this length. A length that is over by rounding only does not get another frame. */
 export const frameCount = (total: number, fps: number) => Math.max(1, Math.ceil(((total - drift) * fps) / US))
-export const frameAt = (time: number, fps: number) => Math.floor(((time + 0.5) * fps) / US)
+export const frameAt = (time: number, fps: number) => Math.floor(((time + drift) * fps) / US)
 // A rounded microsecond can fall just before the original rational packet timestamp.
 // Bias only the source lookup, never the presentation timestamps or edit bounds.
 export function sampleTime(sourceUs: number, outUs: number, firstUs: number) {
@@ -359,8 +359,16 @@ function editableTitle(p: Project, id: string) {
   if (at && 'title' in at.clip) return { ...at, clip: at.clip }
 }
 function shiftLevels(clip: AnyClip, delta: number) {
-  if (delta && 'levels' in clip)
-    clip.levels = clip.levels.map((p) => ({ ...p, at: Math.round(p.at - delta) }))
+  if (!delta) return
+  if ('levels' in clip) clip.levels = clip.levels.map((p) => ({ ...p, at: Math.round(p.at - delta) }))
+  if ('colors' in clip) clip.colors = clip.colors.map((p) => ({ ...p, at: Math.round(p.at - delta) }))
+}
+/** Keeps keyframes and volume points on the same picture when a clip gets longer or shorter. */
+function scaleTimes(clip: Clip | AudioClip, scale: number) {
+  clip.levels = clip.levels.map((p) => ({ ...p, at: Math.round(p.at * scale) }))
+  if ('colors' in clip) clip.colors = clip.colors.map((p) => ({ ...p, at: Math.round(p.at * scale) }))
+  if ('motion' in clip && clip.motion && 'keys' in clip.motion)
+    clip.motion = { keys: clip.motion.keys.map((k) => ({ ...k, at: Math.round(k.at * scale) })) }
 }
 function shiftMotion(clip: AnyClip, delta: number) {
   if (delta && 'motion' in clip && clip.motion && 'keys' in clip.motion)
@@ -468,6 +476,7 @@ export function append(p: Project, assetId: string, trackId?: string, at?: numbe
     visual: newVisual(),
     dissolve: null,
     look: newLook(),
+    colors: [],
     motion: null,
     blend: 'normal',
     mask: null,
@@ -628,10 +637,54 @@ export function setLook(p: Project, id: string, patch: Partial<Look>) {
   const at = editableVideo(p, id)
   if (at) Object.assign(at.clip.look, patch)
 }
-/** Gives every video clip on unlocked tracks the same look. */
-export function setAllLooks(p: Project, look: Look) {
+const tones = ['brightness', 'contrast', 'saturation', 'warmth', 'fade', 'vignette'] as const
+export type Tones = Pick<Look, (typeof tones)[number]>
+/** Colors of a clip at a timeline time. The first and last points hold outside. */
+export function lookAt({ look, colors, startUs }: Clip, t: number): Look {
+  if (!colors.length) return look
+  const local = t - startUs
+  const next = colors.findIndex((c) => c.at > local)
+  const a = colors[next < 0 ? colors.length - 1 : Math.max(0, next - 1)]!,
+    b = next < 0 ? a : colors[next]!
+  const n = b.at > a.at ? clamp((local - a.at) / (b.at - a.at), 0, 1) : 0
+  const mixed = { ...look }
+  for (const key of tones) mixed[key] = a[key] + (b[key] - a[key]) * n
+  return mixed
+}
+/** The volume or color point on the same frame as a time inside the clip. */
+export const pointAt = <P extends { at: number }>(p: Project, points: readonly P[], at: number) =>
+  points.find((point) => Math.abs(point.at - at) < frameUs(1, p.canvas.fps) / 2)
+/** Changes the color point at a time inside the clip, or adds one. Null removes it. */
+export function setColor(p: Project, id: string, at: number, patch: Partial<Tones> | null) {
+  const found = editableVideo(p, id)
+  if (!found || !Number.isFinite(at)) return
+  const { clip } = found,
+    current = pointAt(p, clip.colors, at)
+  const shown = lookAt(clip, clip.startUs + at)
+  if (!patch) {
+    // The last point leaves its colors behind.
+    if (current && clip.colors.length === 1) for (const key of tones) clip.look[key] = current[key]
+    clip.colors = clip.colors.filter((c) => c !== current)
+    return
+  }
+  if (current) Object.assign(current, patch)
+  else {
+    const { brightness, contrast, saturation, warmth, fade, vignette } = shown
+    const point = { brightness, contrast, saturation, warmth, fade, vignette, ...patch, at: Math.round(at) }
+    clip.colors = [...clip.colors, point].sort((a, b) => a.at - b.at)
+  }
+}
+/** Removes all color points and sets the colors of the whole clip. */
+export function resetLook(p: Project, id: string, look: Look) {
+  const at = editableVideo(p, id)
+  if (at) Object.assign(at.clip, { look: { ...look }, colors: [] })
+}
+/** Gives every video clip on unlocked tracks the same look. The clip it comes from keeps its color points. */
+export function setAllLooks(p: Project, look: Look, from?: string) {
   for (const track of p.sequence.tracks)
-    if (track.type === 'video' && !track.locked) for (const clip of track.clips) clip.look = { ...look }
+    if (track.type === 'video' && !track.locked)
+      for (const clip of track.clips)
+        if (clip.id !== from) Object.assign(clip, { look: { ...look }, colors: [] })
 }
 export function setMotion(p: Project, id: string, motion: Motion) {
   const at = editable(p, id)
@@ -680,16 +733,85 @@ export function setLevels(p: Project, id: string, levels: readonly Level[]) {
   const at = editable(p, id)
   if (at && 'levels' in at.clip) at.clip.levels = levels.map((l) => ({ ...l }))
 }
+/** Sets the volume at a time inside a clip. The volume changes evenly from one point to the next. */
+export function setLevel(p: Project, id: string, at: number, gain: number | null) {
+  const found = editable(p, id)
+  if (!found || !('levels' in found.clip) || !Number.isFinite(at)) return
+  const { clip } = found,
+    current = pointAt(p, clip.levels, at)
+  if (gain === null) clip.levels = clip.levels.filter((l) => l !== current)
+  else if (current) current.gain = clamp(gain, 0, 2)
+  else
+    clip.levels = [...clip.levels, { at: Math.round(at), gain: clamp(gain, 0, 2) }].sort(
+      (a, b) => a.at - b.at,
+    )
+}
 export function setClear(p: Project, id: string, clear: boolean) {
   const at = editable(p, id)
   if (at && 'clear' in at.clip) at.clip.clear = clear
 }
-/** Plays a changed copy in place of the source of one clip. The copy starts at a source time of the original. */
-export function replaceSource(p: Project, id: string, asset: Asset, from: number) {
+function replaceable(p: Project, id: string) {
+  const at = editable(p, id)
+  if (!at || !('assetId' in at.clip)) throw Error('Unlock the track of this clip first.')
+  return { ...at, clip: at.clip }
+}
+/** Plays a reversed copy. Its start is the source time at which the copy was started from the end. */
+export function replaceReversed(p: Project, id: string, asset: Asset, end: number) {
+  const { clip } = replaceable(p, id)
+  p.assets.push(asset)
+  const [inUs, outUs] = [end - clip.outUs, end - clip.inUs]
+  if (outUs > asset.duration) throw Error('The new clip is too short.')
+  Object.assign(clip, { assetId: asset.id, inUs, outUs })
+}
+/** Plays a copy with changing speed, which has another length. Later video clips close up or make room. */
+export function replaceRamped(p: Project, id: string, asset: Asset, lengthUs: number) {
+  const { clip, track, index, clips } = replaceable(p, id)
+  const before = duration(clip),
+    wanted = lengthUs / clip.speed
+  const { fps } = p.canvas
+  const fitting = (frames: number) => frameUs(Math.max(1, frames), fps)
+  const nearest = fitting(Math.round((wanted * fps) / US))
+  // Sound alone ends exactly with its last sample.
+  const after =
+    Math.round(nearest * clip.speed) > asset.duration ? fitting(Math.floor((wanted * fps) / US)) : nearest
+  if (track.type === 'audio' && clip.startUs + after > (clips[index + 1]?.startUs ?? Infinity))
+    throw Error('The clip would run into the next one. Move that clip first.')
+  const outUs = Math.round(after * clip.speed)
+  if (outUs > asset.duration) throw Error('The new clip is too short.')
+  p.assets.push(asset)
+  const scale = after / before
+  scaleTimes(clip, scale)
+  Object.assign(clip, { assetId: asset.id, inUs: 0, outUs, durationUs: after })
+  ripple(p, track, index + 1, after - before)
+}
+/** Cuts a clip and shows a still copy of the frame between both parts. */
+export function insertFreeze(p: Project, id: string, offset: number, asset: Asset, us: number) {
   const at = editableVideo(p, id)
   if (!at) throw Error('Unlock the track of this clip first.')
+  const { clip, track } = at
+  const pose = poseAt(clip, clip.startUs + offset),
+    look = { ...lookAt(clip, clip.startUs + offset) }
+  const still = {
+    ...(copyOf(clip) as Clip),
+    ...normalPace(us),
+    look,
+    colors: [],
+    assetId: asset.id,
+    startUs: clip.startUs + offset,
+    inUs: 0,
+    outUs: us,
+    motion: clip.motion && { keys: [{ ...pose, at: 0, ease: 'smooth' as const }] },
+  }
   p.assets.push(asset)
-  const { clip } = at
+  const index = offset > 0 && split(p, id, offset) ? at.index + 1 : at.index
+  track.clips.splice(index, 0, still)
+  ripple(p, track, index + 1, us)
+  return still.id
+}
+/** Plays a changed copy in place of the source of one clip. The copy starts at a source time of the original. */
+export function replaceSource(p: Project, id: string, asset: Asset, from: number) {
+  const { clip } = replaceable(p, id)
+  p.assets.push(asset)
   if (clip.outUs - from > asset.duration) throw Error('The new clip is too short.')
   clip.assetId = asset.id
   clip.inUs -= from
@@ -865,10 +987,7 @@ export function setSpeed(p: Project, id: string, wanted: number) {
   if (track.type === 'audio' && clip.startUs + after > (clips[index + 1]?.startUs ?? Infinity))
     throw Error('At this speed the clip would run into the next one. Move that clip first.')
   const scale = clip.speed / speed
-  clip.levels = clip.levels.map((p) => ({ ...p, at: Math.round(p.at * scale) }))
-  if ('motion' in clip && clip.motion && 'keys' in clip.motion) {
-    clip.motion = { keys: clip.motion.keys.map((k) => ({ ...k, at: Math.round(k.at * scale) })) }
-  }
+  scaleTimes(clip, scale)
   clip.speed = speed
   clip.durationUs = after
   ripple(p, track, index + 1, after - before)

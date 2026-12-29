@@ -211,7 +211,7 @@ New folder. No existing project was changed. The plan and module boundaries are 
 ### Known limitations
 
 * Firefox is untested. The Playwright build of Firefox did not start on this Mac. `BROWSER=firefox` selects it in suites that use `e2e/helpers.mjs`. `workflow.mjs` always starts Chrome.
-* Keyframes cover movement only, not color, volume or text style.
+* Keyframes covered movement only at this point. Color and volume points came later.
 
 ## Clip speed and volume complete
 
@@ -230,7 +230,7 @@ New folder. No existing project was changed. The plan and module boundaries are 
 
 * The stretching was measured with test tones, not judged by ear on speech or music. Preview and export use different algorithms, so they can sound slightly different.
 * Slow motion repeats frames. It does not create new ones in between.
-* No reverse playback, freeze frames or gradual speed changes.
+* Reverse, freeze frames and gradual speed came later.
 
 ## Editing tools complete in Chrome
 
@@ -255,7 +255,7 @@ New folder. No existing project was changed. The plan and module boundaries are 
 * Clearer voice is an equalizer. It does not remove noise or echo. It was measured with tones and not judged by ear.
 * Lowered music does not move when the voice is moved. Run the tool again.
 * Installing needs a website. The single file `FrameForge.html` cannot be installed.
-* Not built: reverse, freeze frames, gradual speed, keyframes for color and volume, noise removal. Firefox is untested.
+* Firefox is untested.
 
 ## Vertical video and a full test edit
 
@@ -277,8 +277,30 @@ New folder. No existing project was changed. The plan and module boundaries are 
 * A row of clips that ends a microsecond early shows a total length one frame too short.
 * 16:9 cannot be forced when the first clip has another shape. Choose it after adding the clip.
 
+## Backwards, freeze, gradual speed, noise, volume and color points
+
+### Implemented
+
+* **Play backwards**, **Freeze this frame**, **Gradual speed** (four curves from half to double speed) and **Remove noise**. Each makes a new file with the `copy` task. Backwards, gradual speed and noise removal also work on audio clips.
+* **Volume points** and **color points** at the playhead. Both change evenly between points.
+* Schema 11 adds `colors` to video clips, with a migration from 10 and the fixture `project-v10.json`.
+
+### Verified in exported files (`e2e/retime.mjs`)
+
+* Backwards: every frame and both test tones in reverse order. Freeze: 48 equal silent frames at the right place.
+* Gradual speed: 0.49 times at the start and 1.74 times over the last frames, with the pitch kept.
+* Volume points: 75, 50 and 25 percent at a quarter, half and three quarters of the way. Color points: the preview equals the export.
+* Noise removal: white noise 17.5 dB quieter in the pauses, and a tone unchanged.
+* 139 unit tests, both builds, all 18 Chrome suites, `background`, `speech` and `test:outputs`. `migration` first failed on its fixed version number and passed after that was changed to 11.
+
+### Known limitations
+
+* Noise removal was measured with generated noise and a tone. It was not judged by ear on a real recording.
+* Each of these tools encodes the picture again, which loses a little quality.
+* Gradual speed drops transitions beside the clip when no unused footage is left.
+* The strength and choice of a color style (LUT) cannot change over time. Text style has no keyframes.
+* Firefox is untested.
+
 ### Next milestone
 
-Reverse, freeze frames and gradual speed.
-
-Later phases continue in the order given in CLAUDE_HANDOFF.md. Phase 8 cloud work requires an explicit request.
+From the plan, AI edit suggestions, a WebCodecs and WebGPU preview and a graph editor for keyframes are not built. Phase 8 cloud work and deployment need an explicit request. Useful next: test Firefox by hand, and try the sound tools on real recordings.

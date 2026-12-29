@@ -107,6 +107,7 @@ describe('audio tracks', () => {
       visual: newVisual(),
       dissolve: null,
       look: newLook(),
+      colors: [],
       motion: null,
       blend: 'normal',
       durationUs: 4 * US,

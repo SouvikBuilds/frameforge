@@ -1,5 +1,5 @@
 import type { BlendMode, Clip, Look, Mask, Project, TitleClip, Transition, Visual } from '../../types/project'
-import { poseAt } from '../timeline'
+import { lookAt, poseAt } from '../timeline'
 import { grade, isPlain } from './grade'
 import { masked } from './shapes'
 import { drawTitle, type TitleState } from './title'
@@ -11,7 +11,7 @@ export type Drawable = Shown | Joined | TitleState
 
 /** A clip's picture as it looks at a timeline time. */
 export function shownAt(image: Picture, clip: Clip, t: number): Shown {
-  const { visual, look, blend, mask } = clip,
+  const { visual, blend, mask } = clip,
     pose = poseAt(clip, t)
   const moved = {
     ...visual,
@@ -21,7 +21,7 @@ export function shownAt(image: Picture, clip: Clip, t: number): Shown {
     rotation: visual.rotation + pose.rotation,
     opacity: visual.opacity * pose.opacity,
   }
-  return { image, visual: moved, look, blend, mask }
+  return { image, visual: moved, look: lookAt(clip, t), blend, mask }
 }
 export const titleAt = (clip: TitleClip, t: number): TitleState => ({
   title: clip.title,

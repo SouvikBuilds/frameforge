@@ -19,6 +19,7 @@ const suites = [
   'elements',
   'sound-tools',
   'video-tools',
+  'retime',
   'offline',
 ]
 const run = (name) =>

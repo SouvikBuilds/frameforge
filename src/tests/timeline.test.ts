@@ -107,7 +107,7 @@ describe('project', () => {
   })
   it('rejects unknown versions, fields, references and illegal ranges', () => {
     const { p } = fixture()
-    expect(() => readProject({ ...p, schemaVersion: 11 })).toThrow()
+    expect(() => readProject({ ...p, schemaVersion: 12 })).toThrow()
     expect(() => readProject({ ...p, url: 'bad' })).toThrow()
     expect(() => readProject({ ...p, assets: [] })).toThrow()
     compile(p).videos[0]!.track.clips[0]!.outUs = 5 * US + 1

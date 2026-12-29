@@ -270,16 +270,24 @@ const soundFields = {
   // Filters that make a voice easier to understand.
   clear: z.boolean(),
 }
-const clipSchema = z.strictObject({
+const maskedClipSchema = z.strictObject({
   ...pacedClipSchema.shape,
   ...soundFields,
   look: lookSchema,
   mask: maskSchema.nullable(),
 })
+/** Colors at times from the start of the clip. They change evenly between them and replace those of the look. */
+const colorsSchema = z
+  .array(z.strictObject({ ...flatLookSchema.shape, at: z.int().min(-maxTime).max(maxTime) }))
+  .max(1000)
+  .refine((list) => list.every((p, i) => !i || p.at > list[i - 1]!.at), 'Color points must be in order')
+const clipSchema = z.strictObject({ ...maskedClipSchema.shape, colors: colorsSchema })
 const audioClipSchema = z.strictObject({ ...pacedAudioClipSchema.shape, ...soundFields })
 const titleClipSchema = z.strictObject({ ...oldTitleClip, title: titleSchema, motion: motionSchema })
 const videoTrackSchema = z.strictObject({ ...oldVideoTrack, clips: z.array(clipSchema) })
 const audioTrackSchema = z.strictObject({ ...audioTrack, clips: z.array(audioClipSchema) })
+// Before schema 11 colors could not change inside a clip.
+const maskedVideoTrackSchema = z.strictObject({ ...oldVideoTrack, clips: z.array(maskedClipSchema) })
 const titleTrackSchema = z.strictObject({
   ...trackHeader,
   type: z.literal('title'),
@@ -303,7 +311,7 @@ const header = {
 const oldAssets = z.array(oldAssetSchema).max(2000)
 const schema = z
   .strictObject({
-    schemaVersion: z.literal(10),
+    schemaVersion: z.literal(11),
     ...header,
     assets: z.array(assetSchema).max(2000),
     sequence: z.strictObject({
@@ -384,6 +392,7 @@ export type ImageAsset = z.infer<typeof imageAssetSchema>
 export type Mask = z.infer<typeof maskSchema>
 export type Graphic = z.infer<typeof graphicSchema>
 export type GraphicShape = (typeof graphicShapes)[number]
+export type ColorPoint = z.infer<typeof colorsSchema>[number]
 export type Level = z.infer<typeof levelsSchema>[number]
 
 export const newVisual = (): Visual => ({
@@ -621,7 +630,19 @@ function upgrade9(value: unknown) {
   })
   return { ...old, schemaVersion: 10, sequence: { ...old.sequence, tracks } }
 }
-export const schemaVersion = 10
+// Schema 11 added color points.
+function upgrade10(value: unknown) {
+  const track = z.discriminatedUnion('type', [maskedVideoTrackSchema, titleTrackSchema, audioTrackSchema])
+  const old = z
+    .object({ sequence: z.object({ tracks: z.array(track) }).loose() })
+    .loose()
+    .parse(value)
+  const tracks = old.sequence.tracks.map((t) =>
+    t.type === 'video' ? { ...t, clips: t.clips.map((c) => ({ ...c, colors: [] })) } : t,
+  )
+  return { ...old, schemaVersion: 11, sequence: { ...old.sequence, tracks } }
+}
+export const schemaVersion = 11
 export const versionOf = (value: unknown) => z.object({ schemaVersion: z.int() }).parse(value).schemaVersion
 export function readProject(value: unknown): Project {
   const version = versionOf(value)
@@ -637,6 +658,7 @@ export function readProject(value: unknown): Project {
   if (version < 8) current = upgrade7(current)
   if (version < 9) current = upgrade8(current)
   if (version < 10) current = upgrade9(current)
+  if (version < 11) current = upgrade10(current)
   return schema.parse(current)
 }
 export const uid = () => crypto.randomUUID()

@@ -6,7 +6,13 @@ const coarse = 4
  * 20 ms steps that are crossfaded. Each step starts at the place near its ideal position that best continues
  * the waveform before it. Yields exactly the wanted number of samples and keeps about 60 ms in memory.
  */
-export async function* stretch(source: AsyncGenerator<Float32Array>, speed: number, length: number) {
+export async function* stretch(
+  source: AsyncGenerator<Float32Array>,
+  /** One speed, or the place in the source for every place in the result. */
+  speed: number | ((position: number) => number),
+  length: number,
+) {
+  const sourceOf = typeof speed === 'number' ? (position: number) => position * speed : speed
   let held: Float32Array = new Float32Array(0),
     // Position of the first held sample in the source.
     base = 0,
@@ -70,7 +76,7 @@ export async function* stretch(source: AsyncGenerator<Float32Array>, speed: numb
   let previous = -hop
   try {
     for (let done = 0; done < length; done += hop) {
-      const ideal = Math.round(done * speed),
+      const ideal = Math.round(sourceOf(done)),
         follow = previous + hop
       await fill(Math.max(ideal + reach + coarse, follow) + hop)
       for (let i = 0; i < hop; i++) natural[i] = mono(follow + i)
@@ -82,7 +88,7 @@ export async function* stretch(source: AsyncGenerator<Float32Array>, speed: numb
           out[2 * i + channel] = value(follow + i, channel) * (1 - mix) + value(place + i, channel) * mix
       }
       previous = place
-      forget(Math.min(place + hop, Math.round((done + hop) * speed) - reach - coarse))
+      forget(Math.min(place + hop, Math.round(sourceOf(done + hop)) - reach - coarse))
       yield out
     }
   } finally {

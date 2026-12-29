@@ -11,7 +11,7 @@
 
 React editor → Zustand project and Immer history → timeline compiler → evaluation at an integer microsecond → source timestamp and composition → preview or offline export.
 
-Schema 7 stores ordered tracks of type `audio`, `video` or `title`. Each clip has an explicit integer start. Audio and video clips have a separate source range and a title has a duration. Source out is exclusive. A cross-dissolve is stored on the incoming clip. The compiler derives how far each clip reaches past the cut (`from`, `to`, `lead`, `tail`), limited by unused source, and preview, export and sound all use those values. Clip end and total duration are derived. The compiler indexes assets and builds one sorted span list per track, and binary search resolves each track at any time. A frame boundary is calculated from its absolute index, never by adding rounded deltas. Each decoder converts to seconds only at its API boundary. Trim coordinates are relative to the source video's first displayed timestamp.
+Schema 11 stores ordered tracks of type `audio`, `video` or `title`. Each clip has an explicit integer start. Audio and video clips have a separate source range and a title has a duration. Source out is exclusive. A cross-dissolve is stored on the incoming clip. The compiler derives how far each clip reaches past the cut (`from`, `to`, `lead`, `tail`), limited by unused source, and preview, export and sound all use those values. Clip end and total duration are derived. The compiler indexes assets and builds one sorted span list per track, and binary search resolves each track at any time. A frame boundary is calculated from its absolute index, never by adding rounded deltas. Each decoder converts to seconds only at its API boundary. Trim coordinates are relative to the source video's first displayed timestamp.
 
 ### Track rules
 
@@ -63,9 +63,10 @@ The editor makes no network requests except in three cases that the user starts.
 
 ## Tools
 
-Long tasks run in `src/workers/media.worker.ts` and start with `runTool` in `src/engine/tools/client.ts`. The tasks are `words` (subtitles), `sound` (speech and loudness), `follow` (tracking) and `copy` (background, steady, light).
+Long tasks run in `src/workers/media.worker.ts` and start with `runTool` in `src/engine/tools/client.ts`. The tasks are `words` (subtitles), `sound` (speech and loudness), `follow` (tracking) and `copy` (background, steady, light, reverse, freeze, ramp, denoise).
 
 * A copy is a new media file. `replaceSource` puts it in place of the source of one clip, so preview and export need no special rules. Copies without a background are VP9 with alpha.
 * A light copy is not part of the project. It is stored next to the original under `lightKey` and only `player.ts` reads it.
-* Shapes and pictures are title clips with `title.graphic`. Lowered music is a list of volume points on the clip (`levels`).
+* Shapes and pictures are title clips with `title.graphic`. Lowered music is a list of volume points on the clip (`levels`). Color points (`colors`) replace the six color values of `look` over time, and `lookAt` evaluates them.
+* Reverse, freeze, gradual speed and noise removal make a new file, so preview and export need no special rules. The time curves are in `src/engine/tools/retime.ts` and the noise filter is in `denoise.ts`.
 * The background model must run with `preferredLayout: 'NCHW'` on the graphics card. The default layout of onnxruntime-web 1.31 gives wrong results for it.

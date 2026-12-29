@@ -6,7 +6,11 @@ import {
   addTitle as insertTitle,
   cutRanges,
   followPath,
+  insertFreeze,
+  replaceRamped,
+  replaceReversed,
   replaceSource,
+  sourceAt,
   setGain,
   setLook,
   append,
@@ -23,6 +27,7 @@ import {
   trim,
   US,
   type Range,
+  type SourceSpan,
   type Timeline,
 } from '../engine/timeline'
 import { newProject, readProject, uid, type Asset, type Project } from '../types/project'
@@ -34,6 +39,7 @@ import type { Word } from '../engine/speech/pieces'
 import { quoteTitle, type Quote } from '../engine/media/quotes'
 import { player } from '../engine/playback/player'
 import { soundOnly } from '../engine/tools/client'
+import { warp, type Curve } from '../engine/tools/retime'
 import type { CopyKind, Task, ToolResult } from '../engine/tools/job'
 
 type Editor = {
@@ -240,25 +246,67 @@ const copies: Record<CopyKind, { title: string; suffix: string; ask: string }> =
     suffix: '',
     ask: 'Makes a small copy of this file for the preview, so large videos play smoothly. Export still uses the original.',
   },
+  reverse: {
+    title: 'Play backwards',
+    suffix: ' (backwards)',
+    ask: 'Makes a copy of this clip that plays from its end to its start, with its sound.',
+  },
+  freeze: {
+    title: 'Freeze this frame',
+    suffix: ' (still)',
+    ask: 'Holds the picture at the playhead for 2 seconds, without sound. Later clips on this track move back. Drag the edge of the still part to make it up to 10 seconds long.',
+  },
+  ramp: {
+    title: 'Gradual speed',
+    suffix: ' (gradual speed)',
+    ask: 'The speed changes smoothly between half and double speed. The clip gets another length, and later video clips on this track move with it. Transitions beside this clip may need to be added again.',
+  },
+  denoise: {
+    title: 'Remove noise',
+    suffix: ' (less noise)',
+    ask: 'Turns down steady noise such as a fan, hiss or hum. It learns the noise from the quietest moments, so it works best on clips with short pauses. It does not remove music, echo or sudden sounds.',
+  },
 }
 const fileOf = (result: Extract<ToolResult, { copy: unknown }>, name: string) => {
-  const type = result.extension === 'mp4' ? 'video/mp4' : 'video/webm'
+  const type = { mp4: 'video/mp4', webm: 'video/webm', wav: 'audio/wav' }[result.extension]
   return new File([result.copy], name + '.' + result.extension, { type, lastModified: Date.now() })
 }
-/** Makes a changed copy of the selected video clip, or a light copy of its file. */
-export function copyClip(how: CopyKind) {
-  const span = selectedSpan()
-  if (span?.kind !== 'media') return
+/** The part of the file that a copy needs, in source time. */
+function copyRange(how: CopyKind, span: SourceSpan, playhead: number) {
   const { clip, asset } = span
+  if (how === 'light') return { from: 0, to: asset.duration }
+  if (how === 'ramp') return { from: clip.inUs, to: clip.outUs }
+  if (how === 'freeze') {
+    const from = sourceAt(clip, playhead)
+    // A moment later, so rounding never picks the frame before.
+    return { from: Math.min(from + 500, asset.duration - 1), to: asset.duration }
+  }
+  if (how === 'reverse') {
+    // Both sides change places, so each needs what the transition on the other side uses.
+    const spare = Math.round(Math.max(span.lead, span.tail) * clip.speed)
+    return { from: Math.max(0, clip.inUs - spare), to: Math.min(asset.duration, clip.outUs + spare) }
+  }
+  return { from: span.sourceIn, to: span.sourceOut }
+}
+/** Makes a changed copy of the selected clip, or a light copy of its file. */
+export function copyClip(how: CopyKind, curve?: Curve) {
+  const span = selectedSpan()
+  if (!span || span.kind === 'title') return
+  const { clip, asset } = span
+  const { fps } = state().history.project.canvas
+  const playhead = frameUs(Math.round((player.snapshot().time * fps) / US), fps)
+  if (how === 'freeze' && (playhead < span.start || playhead >= span.end)) {
+    notify('Move the playhead onto this clip first, to the picture you want to hold.')
+    return
+  }
   const temp = outputName(uid())
   const whole = how === 'light'
-  const from = whole ? 0 : span.sourceIn,
-    to = whole ? asset.duration : span.sourceOut
+  const { from, to } = copyRange(how, span, playhead)
   const { title, suffix, ask } = copies[how]
   start({
     title,
     ask,
-    task: { task: 'copy', assetId: asset.id, from, to, how, temp },
+    task: { task: 'copy', assetId: asset.id, from, to, how, curve, temp },
     done: async (result) => {
       if (!('copy' in result)) return
       const file = fileOf(result, asset.name.replace(/\.[^.]+$/, '') + suffix)
@@ -270,10 +318,16 @@ export function copyClip(how: CopyKind) {
           return
         }
         const made = await adopt(file)
-        commit(
-          edit(state().history, (p) => replaceSource(p, clip.id, made.asset, from)),
-          clip.id,
-        )
+        let id = clip.id
+        const next = edit(state().history, (p) => {
+          if (how === 'reverse') replaceReversed(p, id, made.asset, to)
+          else if (how === 'ramp')
+            replaceRamped(p, id, made.asset, warp(curve ?? 'up', (to - from) / US).total * US)
+          else if (how === 'freeze')
+            id = insertFreeze(p, id, playhead - span.start, made.asset, frameUs(2 * fps, fps))
+          else replaceSource(p, id, made.asset, from)
+        })
+        commit(next, id)
         if (!made.persisted) set({ volatile: true })
       } finally {
         void removeOutput(temp)

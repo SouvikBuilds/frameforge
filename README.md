@@ -36,9 +36,18 @@ Click the captions button in the timeline toolbar, choose the spoken language an
 
 Select a video or audio clip and use **Speed and volume** in the Inspector. Speed goes from 25 to 800 percent and voices keep their pitch. Volume goes from 0 to 200 percent and applies to that clip only.
 
+* **Gradual speed** changes the speed smoothly inside the clip: slow to fast, fast to slow, or slow or fast in the middle. It goes from half to double speed.
+* **Play backwards** reverses the clip and its sound.
+* **Remove noise** turns down steady noise such as a fan or hiss.
+* **Volume at playhead** changes the volume inside a clip. Add a volume point, move the playhead and set another volume.
+
+These tools, except the volume points, make a new file in the media panel. The original stays, and Undo brings it back.
+
 ### Keyframes, transitions and blending
 
 Select a clip and set **Movement** to **Keyframes**. Move the playhead, change a value, and the editor adds a keyframe there. Diamonds on the clip show the keyframes. **Speed to next** sets how the movement starts and stops. To change a transition, add a cross-dissolve, select the second clip and choose another **Transition**. **Blend mode** mixes a clip with the tracks below it.
+
+To change colors over time, click **Add color point** under **Color**, move the playhead and change a color.
 
 ### Silent parts, music and voice
 
@@ -50,10 +59,11 @@ The shapes button in the timeline toolbar adds shapes, emoji and your own pictur
 
 ### Video tools
 
-Select a video clip and use **Video tools** in the Inspector. The first two make a new file in the library and use it for the clip. **Undo** brings the original back.
+Select a video clip and use **Video tools** in the Inspector. The first three make a new file in the library and use it on the timeline. **Undo** brings the original back.
 
 * **Remove background** keeps people and makes the rest transparent. Put another video on a track below. The first time, this downloads about 50 MB. The video is not uploaded.
 * **Steady the shot** reduces camera shake and enlarges the picture by 12 percent.
+* **Freeze this frame** holds the picture at the playhead for 2 seconds. Drag its edge for up to 10 seconds.
 * **Make a light copy** helps when a large video does not play smoothly. Export still uses the original.
 
 To make a title, shape or sticker move with something in the video, select it, click **Follow an object** and click the object.
@@ -98,7 +108,7 @@ Run commands from this directory. The static site build is **npm run build:web**
 | `npm run typecheck` | Strict TypeScript |
 | `npm run lint` | Oxlint |
 | `npm test` | Timeline, tracks, migration, history, mixer and layout unit tests |
-| `npm run test:e2e` | Ten Playwright suites in installed Chrome (single track, layers, titles, audio, dissolve, storage, quotes, effects, migration, gaps) with independently decoded exports. Run a full build first |
+| `npm run test:e2e` | 18 Playwright suites in installed Chrome, listed in `e2e/all.mjs`, with independently decoded exports. Run a full build first |
 | `npm run test:browser-page` | Generate an isolated test page in .test-results after a full build |
 | `npm run test:outputs` | Compare the saved verification files with the programmatically generated source |
 

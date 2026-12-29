@@ -24,12 +24,25 @@ import {
 } from 'lucide-react'
 import { Button } from '../ui/button'
 import { Field, NumberField, SliderField } from './fields'
-import { FollowPanel, GraphicPanel, MaskPanel, SoundTools, StyleField, VideoTools } from './extras'
+import {
+  FollowPanel,
+  GraphicPanel,
+  MaskPanel,
+  PointRow,
+  RetimeTools,
+  SoundTools,
+  StyleField,
+  VideoTools,
+} from './extras'
 import { change, muteAll, select, trimEdge, useEditor } from '../../stores/editor'
 import { media } from '../../engine/media/library'
 import {
   clipEnd,
   hasJoin,
+  lookAt,
+  resetLook,
+  setColor,
+  type Tones,
   keyAt,
   poseAt,
   removeKey,
@@ -80,7 +93,6 @@ import {
   type AudioClip,
   type Clip,
   type Key,
-  type Look,
   type Motion,
   type Project,
   type SteadyMotion,
@@ -355,7 +367,7 @@ function ClipPanel({
           </p>
         </div>
       )}
-      <LookPanel id={clip.id} look={clip.look} locked={locked} />
+      <LookPanel clip={clip} locked={locked} />
       <MotionPanel clip={clip} moves={clipMoves} canvas={canvas} locked={locked} />
       <div className="group">
         <h3>
@@ -430,6 +442,7 @@ function PacePanel({ clip, sound, locked }: PaceProps) {
         value={clip.speed * 100}
         commit={(n) => set(n / 100)}
       />
+      <RetimeTools locked={locked} />
       {sound && (
         <SliderField
           label="Clip volume"
@@ -532,9 +545,17 @@ const sliders = [
   ['fade', 'Fade', 0],
   ['vignette', 'Vignette', 0],
 ] as const
-function LookPanel({ id, look, locked }: { id: string; look: Look; locked: boolean }) {
+function LookPanel({ clip, locked }: { clip: Clip; locked: boolean }) {
   const visit = useRef(0)
-  const { lut, lutAmount } = look
+  const { time } = useClock()
+  const { id, colors } = clip
+  const look = lookAt(clip, time),
+    local = time - clip.startUs
+  // With points, every change belongs to the playhead.
+  const off = locked || (colors.length > 0 && (local < 0 || time >= clipEnd(clip)))
+  const put = (patch: Partial<Tones>, merge?: string) =>
+    change((p) => (colors.length ? setColor(p, id, local, patch) : setLook(p, id, patch)), merge)
+  const { lut } = look
   // The style has its own field, so it does not decide the name of the filter.
   const filter = nameOf(looks, { ...look, lut: null, lutAmount: 1 })
   return (
@@ -546,8 +567,8 @@ function LookPanel({ id, look, locked }: { id: string; look: Look; locked: boole
         </h3>
         <Button
           title="Reset color"
-          disabled={locked || (filter === 'None' && !lut)}
-          onClick={() => change((p) => setLook(p, id, looks.None!))}
+          disabled={locked || (filter === 'None' && !lut && !colors.length)}
+          onClick={() => change((p) => resetLook(p, id, looks.None!))}
         >
           <RotateCcw />
         </Button>
@@ -556,9 +577,12 @@ function LookPanel({ id, look, locked }: { id: string; look: Look; locked: boole
         <label htmlFor="filter">Filter</label>
         <select
           id="filter"
-          disabled={locked}
+          disabled={off}
           value={filter ?? ''}
-          onChange={(e) => change((p) => setLook(p, id, { ...looks[e.target.value]!, lut, lutAmount }))}
+          onChange={(e) => {
+            const { brightness, contrast, saturation, warmth, fade, vignette } = looks[e.target.value]!
+            put({ brightness, contrast, saturation, warmth, fade, vignette })
+          }}
         >
           {!filter && (
             <option value="" disabled>
@@ -577,19 +601,30 @@ function LookPanel({ id, look, locked }: { id: string; look: Look; locked: boole
           label={label}
           min={min}
           max={100}
-          disabled={locked}
+          disabled={off}
           value={look[key] * 100}
           begin={() => {
             visit.current = Date.now()
           }}
-          change={(n) => change((p) => setLook(p, id, { [key]: n / 100 }), key + id + visit.current)}
+          change={(n) => put({ [key]: n / 100 }, key + id + local + visit.current)}
         />
       ))}
+      <PointRow
+        name="color"
+        clip={clip}
+        points={colors}
+        locked={locked}
+        add={() => change((p) => setColor(p, id, local, {}))}
+        remove={() => change((p) => setColor(p, id, local, null))}
+      />
+      {colors.length > 0 && (
+        <p className="hint">Move the playhead and change a color. The colors change evenly between points.</p>
+      )}
       <Button
         size="md"
         variant="outline"
         disabled={locked}
-        onClick={() => change((p) => setAllLooks(p, look))}
+        onClick={() => change((p) => setAllLooks(p, look, id))}
       >
         Use on all video clips
       </Button>
