@@ -1,7 +1,9 @@
-import type { Project, Visual } from '../../types/project'
+import type { Project, Title, Visual } from '../../types/project'
+import { drawTitle } from './title'
 type Surface = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D
 type Picture = HTMLVideoElement | HTMLCanvasElement | OffscreenCanvas
-export type Drawable = { image: Picture; visual: Visual }
+export type Drawable =
+  { image: Picture; visual: Visual } | { title: Title; localUs: number; durationUs: number }
 
 /**
  * Places a source on the canvas. The crop masks the fitted picture without rescaling it. Scale and
@@ -28,7 +30,12 @@ export function compose(ctx: Surface, layers: readonly Drawable[], settings: Pro
   const { width: w, height: h } = ctx.canvas
   ctx.fillStyle = settings.background
   ctx.fillRect(0, 0, w, h)
-  for (const { image, visual } of layers) {
+  for (const layer of layers) {
+    if ('title' in layer) {
+      drawTitle(ctx, layer.title, layer.localUs, layer.durationUs)
+      continue
+    }
+    const { image, visual } = layer
     const width = 'videoWidth' in image ? image.videoWidth : image.width
     const height = 'videoHeight' in image ? image.videoHeight : image.height
     if (!width || !height || !visual.opacity) continue

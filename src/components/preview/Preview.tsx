@@ -35,7 +35,7 @@ export function Preview() {
     }
   }, [])
   const { width, height, fps } = p.canvas
-  const muted = p.sequence.tracks.every((t) => t.muted)
+  const muted = p.sequence.tracks.every((t) => t.type !== 'video' || t.muted)
   function fullscreen() {
     void (document.fullscreenElement ? document.exitFullscreen() : panel.current!.requestFullscreen()).catch(
       () => notify('Fullscreen is unavailable here.'),

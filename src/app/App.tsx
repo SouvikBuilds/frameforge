@@ -10,7 +10,7 @@ import { ExportDialog } from '../components/export/ExportDialog'
 import { Button } from '../components/ui/button'
 import { player } from '../engine/playback/player'
 import { clamp } from '../engine/timeline'
-import { boot, cut, erase, notify, save, state, undo, useEditor } from '../stores/editor'
+import { addTitle, boot, cut, erase, notify, save, state, undo, useEditor } from '../stores/editor'
 
 export function App() {
   const [dialog, show] = useState<Modal>(null)
@@ -67,6 +67,9 @@ export function App() {
           break
         case 'end':
           player.seek(state().timeline.total)
+          break
+        case 't':
+          addTitle()
           break
         case 's':
           cut()

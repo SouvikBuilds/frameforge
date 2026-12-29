@@ -14,7 +14,7 @@ import { openInput } from '../decoder/input'
 import { mix, sampleAt, spanAudio, type Part } from '../audio/render'
 import { RATE } from '../audio/rate'
 import { compose, type Drawable } from '../renderer/compose'
-import { US, compile, frameUs, sampleTime, type Span, type Timeline } from '../timeline'
+import { US, compile, frameUs, sampleTime, type MediaSpan, type Timeline } from '../timeline'
 import { audioBitrate, type Job } from './options'
 
 const memoryLimit = 192 * 1024 * 1024
@@ -78,12 +78,12 @@ async function validate(file: Blob, job: Job, total: number) {
     input.dispose()
   }
 }
-function* sourceTimes(span: Span, frame: number, fps: number) {
+function* sourceTimes(span: MediaSpan, frame: number, fps: number) {
   for (let i = frame; frameUs(i, fps) < span.end; i++)
     yield sampleTime(span.clip.inUs + frameUs(i, fps) - span.start, span.clip.outUs, span.asset.firstUs)
 }
 // Frames of one clip on consecutive output frames. The pool of two canvases bounds decoded memory.
-async function* spanFrames(span: Span, file: File, frame: number, fps: number) {
+async function* spanFrames(span: MediaSpan, file: File, frame: number, fps: number) {
   const input = openInput(file)
   try {
     const track = await input.getPrimaryVideoTrack()
@@ -98,7 +98,7 @@ async function* spanFrames(span: Span, file: File, frame: number, fps: number) {
   }
 }
 function audioParts(timeline: Timeline, files: Job['files']): Part[] {
-  return timeline.lanes.flatMap((lane) =>
+  return timeline.videos.flatMap((lane) =>
     !lane.audible || !lane.track.gain
       ? []
       : lane.spans
@@ -142,7 +142,7 @@ export async function encode(job: Job, progress: (fraction: number) => void) {
   output.addVideoTrack(video, { frameRate: fps })
   if (audio) output.addAudioTrack(audio)
   const samples = audio ? mix(audioParts(timeline, files), sampleAt(timeline.total)) : null
-  const open = new Map<string, { span: Span; frames: ReturnType<typeof spanFrames> }>()
+  const open = new Map<string, { span: MediaSpan; frames: ReturnType<typeof spanFrames> }>()
   let stage = 'Initializing encoders'
   let audioTime = 0,
     last = -1
@@ -178,6 +178,11 @@ export async function encode(job: Job, progress: (fraction: number) => void) {
         }
       const layers: Drawable[] = []
       for (const layer of timeline.layers(t)) {
+        if (layer.kind === 'title') {
+          const { title, durationUs } = layer.clip
+          layers.push({ title, localUs: layer.localUs, durationUs })
+          continue
+        }
         const { clip, asset } = layer
         stage = 'Decoding ' + asset.name
         let source = open.get(clip.id)

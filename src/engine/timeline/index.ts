@@ -1,5 +1,14 @@
-import type { Clip, Project, Track, Visual } from '../../types/project'
-import { maxTracks, newTrack, newVisual, uid } from '../../types/project'
+import type {
+  Clip,
+  Project,
+  Title,
+  TitleClip,
+  TitleTrack,
+  Track,
+  VideoTrack,
+  Visual,
+} from '../../types/project'
+import { maxTracks, newTitle, newTitleTrack, newTrack, newVisual, uid } from '../../types/project'
 
 export const US = 1_000_000
 export const frameUs = (frame: number, fps: number) => Math.round((frame * US) / fps)
@@ -9,7 +18,8 @@ export const frameAt = (time: number, fps: number) => Math.floor(((time + 0.5) *
 export function sampleTime(sourceUs: number, outUs: number, firstUs: number) {
   return (Math.min(sourceUs + 1, outUs - 0.5) + firstUs) / US
 }
-export const duration = (c: Clip) => c.outUs - c.inUs
+export type AnyClip = Clip | TitleClip
+export const duration = (c: AnyClip) => ('assetId' in c ? c.outUs - c.inUs : c.durationUs)
 export const clamp = (n: number, min: number, max: number) => Math.max(min, Math.min(n, max))
 export function timecode(t: number, fps: number) {
   const f = frameAt(Math.max(0, t), fps)
@@ -17,14 +27,9 @@ export function timecode(t: number, fps: number) {
     .map((n) => String(n).padStart(2, '0'))
     .join(':')
 }
-export const clipEnd = (c: Clip) => c.startUs + duration(c)
+export const clipEnd = (c: AnyClip) => c.startUs + duration(c)
 type Assets = Map<string, Project['assets'][number]>
-function compileTrack(track: Track, trackIndex: number, assets: Assets, soloed: boolean) {
-  const spans = track.clips.map((clip, index) => {
-    const asset = assets.get(clip.assetId)
-    if (!asset) throw Error('Unknown source')
-    return { start: clip.startUs, end: clipEnd(clip), index, trackIndex, trackId: track.id, asset, clip }
-  })
+function indexSpans<S extends { start: number; end: number }>(spans: S[]) {
   // Index of the first span ending after t. Spans are sorted and never overlap.
   function locate(t: number) {
     let lo = 0,
@@ -36,49 +41,103 @@ function compileTrack(track: Track, trackIndex: number, assets: Assets, soloed: 
     }
     return lo
   }
-  function evaluate(t: number) {
+  const at = (t: number) => {
     const span = spans[locate(t)]
-    if (!span || t < span.start) return null
-    return { ...span, sourceUs: span.clip.inUs + t - span.start }
+    return span && t >= span.start ? span : null
+  }
+  return { spans, locate, at, end: spans.at(-1)?.end ?? 0 }
+}
+function compileVideo(track: VideoTrack, trackIndex: number, assets: Assets, soloed: boolean) {
+  const lane = indexSpans(
+    track.clips.map((clip, index) => {
+      const asset = assets.get(clip.assetId)
+      if (!asset) throw Error('Unknown source')
+      const start = clip.startUs
+      return {
+        kind: 'media' as const,
+        start,
+        end: clipEnd(clip),
+        index,
+        trackIndex,
+        trackId: track.id,
+        asset,
+        clip,
+      }
+    }),
+  )
+  function evaluate(t: number) {
+    const span = lane.at(t)
+    return span && { ...span, sourceUs: span.clip.inUs + t - span.start }
   }
   return {
+    ...lane,
+    type: 'video' as const,
     track,
-    spans,
-    locate,
     evaluate,
     visible: track.visible,
     // Mute always wins. A solo on any track silences the tracks without one.
     audible: !track.muted && (!soloed || track.solo),
-    end: spans.at(-1)?.end ?? 0,
   }
+}
+function compileTitles(track: TitleTrack, trackIndex: number) {
+  const lane = indexSpans(
+    track.clips.map((clip, index) => ({
+      kind: 'title' as const,
+      start: clip.startUs,
+      end: clipEnd(clip),
+      index,
+      trackIndex,
+      trackId: track.id,
+      clip,
+    })),
+  )
+  function evaluate(t: number) {
+    const span = lane.at(t)
+    return span && { ...span, localUs: t - span.start }
+  }
+  return { ...lane, type: 'title' as const, track, evaluate, visible: track.visible }
 }
 export function compile(p: Project) {
   const assets = new Map(p.assets.map((a) => [a.id, a]))
   const { tracks } = p.sequence
-  const soloed = tracks.some((t) => t.solo)
-  const lanes = tracks.map((track, i) => compileTrack(track, i, assets, soloed))
-  const spans = lanes.flatMap((lane) => lane.spans)
+  const soloed = tracks.some((t) => t.type === 'video' && t.solo)
+  const lanes = tracks.map((track, i) =>
+    track.type === 'video' ? compileVideo(track, i, assets, soloed) : compileTitles(track, i),
+  )
+  const videos = lanes.filter((lane) => lane.type === 'video')
+  const spans: Span[] = lanes.flatMap((lane): Span[] => lane.spans)
   // Hidden and muted tracks still hold their time.
   const total = lanes.reduce((end, lane) => Math.max(end, lane.end), 0)
-  /** Visible clips at t, from the bottom layer to the top layer. */
-  function layers(t: number) {
-    return lanes.flatMap((lane) => (lane.visible ? (lane.evaluate(t) ?? []) : []))
+  /** Visible clips and titles at t, from the bottom layer to the top layer. */
+  function layers(t: number): Layer[] {
+    return lanes.flatMap((lane): Layer[] => {
+      const at = lane.visible && lane.evaluate(t)
+      return at ? [at] : []
+    })
   }
-  /** Topmost visible clip at t. */
-  const evaluate = (t: number) => layers(t).at(-1) ?? null
-  const sound = lanes.some((lane) => lane.audible && lane.spans.some((s) => s.asset.audio))
-  return { lanes, spans, total, layers, evaluate, sound }
+  /** Topmost visible video clip at t. */
+  function evaluate(t: number) {
+    return videos.reduce<MediaLayer | null>((top, lane) => (lane.visible && lane.evaluate(t)) || top, null)
+  }
+  const sound = videos.some((lane) => lane.audible && lane.spans.some((s) => s.asset.audio))
+  return { lanes, videos, spans, total, layers, evaluate, sound }
 }
 export type Timeline = ReturnType<typeof compile>
-export type Lane = Timeline['lanes'][number]
-export type Span = Timeline['spans'][number]
-export type Layer = Span & { sourceUs: number }
+export type VideoLane = ReturnType<typeof compileVideo>
+export type TitleLane = ReturnType<typeof compileTitles>
+export type Lane = VideoLane | TitleLane
+export type MediaSpan = VideoLane['spans'][number]
+export type TitleSpan = TitleLane['spans'][number]
+export type Span = MediaSpan | TitleSpan
+export type MediaLayer = MediaSpan & { sourceUs: number }
+export type TitleLayer = TitleSpan & { localUs: number }
+export type Layer = MediaLayer | TitleLayer
 
 /**
  * Same-track collision policy. A clip lands in the free gap nearest to the requested start, so an
  * existing clip is never overwritten or pushed. Ties resolve to the earlier position.
  */
-export function freeStart(clips: readonly Clip[], length: number, wanted: number) {
+export function freeStart(clips: readonly AnyClip[], length: number, wanted: number) {
   const target = Math.max(0, Math.round(wanted))
   let best = Infinity,
     from = 0
@@ -105,32 +164,48 @@ export function snap(edges: readonly number[], points: Iterable<number>, thresho
   return best
 }
 
-function find(p: Project, id: string) {
+// Every command that alters clips goes through these checks, including commands from shortcuts.
+function editable(p: Project, id: string) {
   for (const track of p.sequence.tracks) {
-    const index = track.clips.findIndex((c) => c.id === id)
-    if (index >= 0) return { track, index, clip: track.clips[index]! }
+    const clips: AnyClip[] = track.clips
+    const index = clips.findIndex((c) => c.id === id)
+    if (index >= 0) return track.locked ? undefined : { track, clips, index, clip: clips[index]! }
   }
 }
-// Every command that alters clips goes through this check, including commands from shortcuts.
-function editable(p: Project, id: string) {
-  const at = find(p, id)
-  return at && !at.track.locked ? at : undefined
+function editableVideo(p: Project, id: string) {
+  const at = editable(p, id)
+  if (at && 'assetId' in at.clip) return { ...at, clip: at.clip }
 }
+function editableTitle(p: Project, id: string) {
+  const at = editable(p, id)
+  if (at && 'title' in at.clip) return { ...at, clip: at.clip }
+}
+// Titles are timed to the picture, so an edit to one title never shifts the others.
 function ripple(track: Track, from: number, delta: number) {
+  if (track.type === 'title') return
   for (const c of track.clips.slice(from)) c.startUs += delta
 }
-function insert(track: Track, clip: Clip) {
-  const index = track.clips.findIndex((c) => c.startUs > clip.startUs)
-  track.clips.splice(index < 0 ? track.clips.length : index, 0, clip)
+function insert(clips: AnyClip[], clip: AnyClip) {
+  const index = clips.findIndex((c) => c.startUs > clip.startUs)
+  clips.splice(index < 0 ? clips.length : index, 0, clip)
 }
+const copyOf = (clip: AnyClip): AnyClip =>
+  'assetId' in clip
+    ? { ...clip, id: uid(), visual: { ...clip.visual, crop: { ...clip.visual.crop } } }
+    : {
+        ...clip,
+        id: uid(),
+        title: { ...clip.title, enter: { ...clip.title.enter }, exit: { ...clip.title.exit } },
+      }
 /** Add an asset at the end of a track, or in the free gap nearest to a requested time. */
 export function append(p: Project, assetId: string, trackId?: string, at?: number) {
   const { tracks } = p.sequence
   const asset = p.assets.find((a) => a.id === assetId)
   if (!asset) throw Error('Missing media')
-  const track = trackId ? tracks.find((t) => t.id === trackId) : tracks.find((t) => !t.locked)
+  const videos = tracks.filter((t) => t.type === 'video')
+  const track = trackId ? videos.find((t) => t.id === trackId) : videos.find((t) => !t.locked)
   if (!track || track.locked) throw Error('Unlock a video track before adding clips.')
-  const first = tracks.every((t) => !t.clips.length)
+  const first = videos.every((t) => !t.clips.length)
   if (first) {
     const ratio = Math.min(1, 1920 / Math.max(asset.width, asset.height))
     p.canvas.width = Math.max(2, Math.round((asset.width * ratio) / 2) * 2)
@@ -141,27 +216,28 @@ export function append(p: Project, assetId: string, trackId?: string, at?: numbe
   let startUs = last ? clipEnd(last) : 0
   if (at !== undefined && !first) startUs = freeStart(track.clips, asset.duration, at)
   const clip = { id: uid(), assetId, startUs, inUs: 0, outUs: asset.duration, visual: newVisual() }
-  insert(track, clip)
+  insert(track.clips, clip)
   return clip.id
 }
 export function split(p: Project, id: string, offset: number) {
   const at = editable(p, id)
   if (!at || offset <= 0 || offset >= duration(at.clip) || !Number.isInteger(offset)) return
-  const { track, index, clip } = at
-  const next = {
-    ...clip,
-    id: uid(),
-    startUs: clip.startUs + offset,
-    inUs: clip.inUs + offset,
-    visual: { ...clip.visual, crop: { ...clip.visual.crop } },
+  const { clips, index, clip } = at
+  const next = copyOf(clip)
+  next.startUs = clip.startUs + offset
+  if ('assetId' in clip && 'assetId' in next) clip.outUs = next.inUs = clip.inUs + offset
+  else if ('title' in clip && 'title' in next) {
+    next.durationUs = clip.durationUs - offset
+    clip.durationUs = offset
+    // The text stays on screen across the cut.
+    clip.title.exit.type = next.title.enter.type = 'none'
   }
-  clip.outUs = next.inUs
-  track.clips.splice(index + 1, 0, next)
+  clips.splice(index + 1, 0, next)
   return next.id
 }
 /** Trims ripple later clips on the same track. Other tracks stay in place. */
 export function trim(p: Project, id: string, edge: 'inUs' | 'outUs', time: number) {
-  const at = editable(p, id)
+  const at = editableVideo(p, id)
   if (!at || !Number.isFinite(time)) return
   const { track, index, clip } = at
   const asset = p.assets.find((a) => a.id === clip.assetId)!
@@ -177,28 +253,23 @@ export function trim(p: Project, id: string, edge: 'inUs' | 'outUs', time: numbe
 export function remove(p: Project, id: string, lift = false) {
   const at = editable(p, id)
   if (!at) return
-  at.track.clips.splice(at.index, 1)
+  at.clips.splice(at.index, 1)
   if (!lift) ripple(at.track, at.index, -duration(at.clip))
 }
 export function duplicate(p: Project, id: string) {
   const at = editable(p, id)
   if (!at) return
-  const { track, index, clip } = at
-  const next = {
-    ...clip,
-    id: uid(),
-    startUs: clipEnd(clip),
-    visual: { ...clip.visual, crop: { ...clip.visual.crop } },
-  }
-  ripple(track, index + 1, duration(clip))
-  track.clips.splice(index + 1, 0, next)
+  const next = copyOf(at.clip)
+  ripple(at.track, at.index + 1, duration(at.clip))
+  next.startUs = freeStart(at.clips, duration(next), clipEnd(at.clip))
+  insert(at.clips, next)
   return next.id
 }
 /** Change the order of clips on one track. The gap in front of each position is kept. */
 export function reorder(p: Project, id: string, to: number) {
   const at = editable(p, id)
-  if (!at || at.index === to || to < 0 || to >= at.track.clips.length) return
-  const { clips } = at.track
+  if (!at || at.index === to || to < 0 || to >= at.clips.length) return
+  const { clips } = at
   const gaps = clips.map((c, i) => c.startUs - (i ? clipEnd(clips[i - 1]!) : 0))
   clips.splice(to, 0, ...clips.splice(at.index, 1))
   let cursor = 0
@@ -211,34 +282,75 @@ export function reorder(p: Project, id: string, to: number) {
 export function relocate(p: Project, id: string, trackId: string, wanted: number) {
   const at = editable(p, id)
   const target = p.sequence.tracks.find((t) => t.id === trackId)
-  if (!at || !target || target.locked || !Number.isFinite(wanted)) return
-  const rest = target.clips.filter((c) => c.id !== id)
+  if (!at || !target || target.locked || target.type !== at.track.type || !Number.isFinite(wanted)) return
+  const clips: AnyClip[] = target.clips
+  const rest = clips.filter((c) => c.id !== id)
   const startUs = freeStart(rest, duration(at.clip), wanted)
   if (target === at.track && startUs === at.clip.startUs) return
-  at.track.clips.splice(at.index, 1)
-  insert(target, { ...at.clip, startUs })
+  at.clips.splice(at.index, 1)
+  insert(clips, { ...at.clip, startUs })
 }
 export function setVisual(p: Project, id: string, patch: Partial<Visual>) {
-  const at = editable(p, id)
+  const at = editableVideo(p, id)
   if (at) Object.assign(at.clip.visual, patch)
 }
-export function addTrack(p: Project) {
-  const { tracks } = p.sequence
-  if (tracks.length >= maxTracks) throw Error('A sequence can have up to ' + maxTracks + ' video tracks.')
-  let n = tracks.length + 1
-  while (tracks.some((t) => t.name === 'Video ' + n)) n++
-  tracks.push(newTrack('Video ' + n))
+const titleUs = 4 * US
+/** Adds a title in the free space nearest to the requested time, creating a title track when needed. */
+export function addTitle(p: Project, wanted: number, trackId?: string) {
+  const open = () => p.sequence.tracks.filter((t) => t.type === 'title' && !t.locked)
+  if (!open().length) addTrack(p, 'title')
+  const track = open().find((t) => t.id === trackId) ?? open()[0]!
+  const clips: AnyClip[] = track.clips
+  const startUs = freeStart(clips, titleUs, wanted)
+  const clip: TitleClip = { id: uid(), startUs, durationUs: titleUs, title: newTitle() }
+  insert(clips, clip)
+  return clip.id
 }
+export function setTitle(p: Project, id: string, patch: Partial<Title>) {
+  const at = editableTitle(p, id)
+  if (at) Object.assign(at.clip.title, patch)
+}
+/** Moves one edge of a title. It stops at its neighbours and keeps at least one frame. */
+export function trimTitle(p: Project, id: string, edge: 'start' | 'end', wanted: number) {
+  const at = editableTitle(p, id)
+  if (!at || !Number.isFinite(wanted)) return
+  const { clips, index, clip } = at
+  const end = clipEnd(clip),
+    gap = Math.min(clip.durationUs, frameUs(1, p.canvas.fps))
+  if (edge === 'start') {
+    const previous = clips[index - 1]
+    clip.startUs = clamp(Math.round(wanted), previous ? clipEnd(previous) : 0, end - gap)
+    clip.durationUs = end - clip.startUs
+  } else {
+    const limit = clips[index + 1]?.startUs ?? Infinity
+    clip.durationUs = clamp(Math.round(wanted), clip.startUs + gap, limit) - clip.startUs
+  }
+}
+/** Titles go on top. A new video track goes above other video and below the titles. */
+export function addTrack(p: Project, type: Track['type'] = 'video') {
+  const { tracks } = p.sequence
+  const same = tracks.filter((t) => t.type === type)
+  if (same.length >= maxTracks)
+    throw Error('A sequence can have up to ' + maxTracks + ' ' + type + ' tracks. Unlock or remove one.')
+  const prefix = type === 'video' ? 'Video ' : 'Titles '
+  let n = same.length + 1
+  while (tracks.some((t) => t.name === prefix + n)) n++
+  if (type === 'title') tracks.push(newTitleTrack(prefix + n))
+  else tracks.splice(tracks.findLastIndex((t) => t.type === 'video') + 1, 0, newTrack(prefix + n))
+}
+/** The last video track stays. */
 export function removeTrack(p: Project, id: string) {
   const { tracks } = p.sequence
-  const index = tracks.findIndex((t) => t.id === id)
-  if (index < 0 || tracks.length === 1 || tracks[index]!.locked) return
+  const index = tracks.findIndex((t) => t.id === id),
+    track = tracks[index]
+  if (!track || track.locked) return
+  if (track.type === 'video' && tracks.filter((t) => t.type === 'video').length === 1) return
   tracks.splice(index, 1)
 }
 export function setTrack(
   p: Project,
   id: string,
-  patch: Partial<Pick<Track, 'visible' | 'locked' | 'muted' | 'solo' | 'gain'>>,
+  patch: Partial<Pick<VideoTrack, 'visible' | 'locked' | 'muted' | 'solo' | 'gain'>>,
 ) {
   const track = p.sequence.tracks.find((t) => t.id === id)
   if (track) Object.assign(track, patch)

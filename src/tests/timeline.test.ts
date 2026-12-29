@@ -36,7 +36,7 @@ function fixture() {
   return { p, clip }
 }
 function legacyTrack(p: ReturnType<typeof newProject>) {
-  const { id, name, type, clips } = p.sequence.tracks[0]!
+  const { id, name, type, clips } = compile(p).videos[0]!.track
   return {
     id,
     name,
@@ -105,10 +105,10 @@ describe('project', () => {
   })
   it('rejects unknown versions, fields, references and illegal ranges', () => {
     const { p } = fixture()
-    expect(() => readProject({ ...p, schemaVersion: 3 })).toThrow()
+    expect(() => readProject({ ...p, schemaVersion: 4 })).toThrow()
     expect(() => readProject({ ...p, url: 'bad' })).toThrow()
     expect(() => readProject({ ...p, assets: [] })).toThrow()
-    p.sequence.tracks[0]!.clips[0]!.outUs = 5 * US + 1
+    compile(p).videos[0]!.track.clips[0]!.outUs = 5 * US + 1
     expect(() => readProject(p)).toThrow()
   })
   it('groups commands, bounds history and discards redo on a new edit', () => {

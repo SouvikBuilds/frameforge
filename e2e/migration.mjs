@@ -97,13 +97,13 @@ try {
   const result = inspect(file)
   await byName('Save project (⌘/Ctrl S)').click()
   await page.getByText('Saved locally').waitFor({ state: 'attached' })
-  assert.equal((await read('projects', id)).schemaVersion, 2)
-  assert.deepEqual(await read('settings', 'before-schema-2:' + id), old)
+  assert.equal((await read('projects', id)).schemaVersion, 3)
+  assert.deepEqual(await read('settings', 'before-schema-3:' + id), old)
   // A second save must keep the original backup.
   await byName('Mute Video 1').click()
   await byName('Save project (⌘/Ctrl S)').click()
   await page.getByText('Saved locally').waitFor({ state: 'attached' })
-  assert.deepEqual(await read('settings', 'before-schema-2:' + id), old)
+  assert.deepEqual(await read('settings', 'before-schema-3:' + id), old)
   // A record from a newer version stays and does not hide other projects.
   await byName('Open project').click()
   await page.getByText('cannot be read by this version').waitFor()

@@ -16,7 +16,7 @@ export function runExport(options: Omit<Job, 'temp' | 'files'>, update: (data: R
   const { project } = options
   const files: Job['files'] = {}
   // A hidden and silent track contributes nothing, so its media may be missing.
-  const lanes = compile(project).lanes.filter((lane) => lane.visible || lane.audible)
+  const lanes = compile(project).videos.filter((lane) => lane.visible || lane.audible)
   const used = new Set(lanes.flatMap((lane) => lane.spans.map((s) => s.asset.id)))
   for (const asset of project.assets) {
     if (!used.has(asset.id)) continue

@@ -858,10 +858,13 @@ dialog small {
 .track-tools {
   gap: 2px;
 }
+.ruler-label [data-slot='button'],
 .track-title [data-slot='button'] {
+  min-width: 0;
   width: 26px;
   height: 24px;
 }
+.ruler-label .lucide,
 .track-title .lucide {
   width: 14px;
 }
@@ -906,12 +909,16 @@ dialog small {
   background: #1b1d21;
   border-bottom: var(--rule);
 }
+.ruler-label > span {
+  flex: 1;
+}
 .ruler-label {
   display: flex;
+  gap: 1px;
   align-items: center;
   justify-content: space-between;
   flex: none;
-  padding: 0 6px 0 16px;
+  padding: 0 4px 0 12px;
   line-height: 31px;
   font-size: 12px;
 }
@@ -1006,6 +1013,40 @@ dialog small {
   outline: 2px solid var(--orange);
   outline-offset: -2px;
   z-index: 1;
+}
+.clip.title-clip {
+  border-color: #b48be0;
+  background: #56407a;
+}
+.title-clip .clip-label {
+  height: 100%;
+  background: none;
+}
+.title-text {
+  width: 100%;
+  resize: vertical;
+  min-height: 64px;
+  margin: 8px 0 6px;
+  padding: 7px 9px;
+  background: var(--inset);
+  border: var(--rule);
+  border-radius: 5px;
+  color: var(--text);
+  font-size: 13px;
+  user-select: text;
+}
+.field input[type='color'] {
+  width: 46px;
+  height: 26px;
+  padding: 2px;
+  background: var(--inset);
+  border: var(--rule);
+  border-radius: 5px;
+  cursor: pointer;
+}
+.track-title[data-type='title'] .badge {
+  color: #e4d2fb;
+  background: #56407a;
 }
 .clip.missing {
   background: #6c3333;

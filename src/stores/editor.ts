@@ -1,6 +1,7 @@
 import { create } from 'zustand'
 import { edit, history, travel, type Edit, type History } from '../engine/history'
 import {
+  addTitle as insertTitle,
   append,
   compile,
   duplicate as duplicateClip,
@@ -10,6 +11,8 @@ import {
   reorder,
   split,
   trim,
+  trimTitle,
+  US,
   type Timeline,
 } from '../engine/timeline'
 import { newProject, readProject, uid, type Asset, type Project } from '../types/project'
@@ -70,9 +73,9 @@ function commit(next: History, selected = state().selected, jump?: number) {
   clearTimeout(timer)
   timer = window.setTimeout(save, 450)
 }
-export function change(command: Edit) {
+export function change(command: Edit, merge?: string) {
   try {
-    commit(edit(state().history, command))
+    commit(edit(state().history, command, merge))
   } catch (error) {
     notify(explain(error))
   }
@@ -85,7 +88,8 @@ export type Target = { trackId?: string; at?: number }
 export function addClip(asset: Asset, target: Target = {}) {
   const s = state()
   const near = selectedSpan()
-  const fallback = near && !s.timeline.lanes[near.trackIndex]!.track.locked ? near.trackId : undefined
+  const fallback =
+    near?.kind === 'media' && !s.timeline.lanes[near.trackIndex]!.track.locked ? near.trackId : undefined
   let id = ''
   try {
     const next = edit(s.history, (p) => {
@@ -98,7 +102,30 @@ export function addClip(asset: Asset, target: Target = {}) {
     notify(explain(error))
   }
 }
-/** The clip a split acts on: the selection, else the topmost visible clip at the playhead. */
+/** Adds a title at the playhead and shows it with its entrance finished. */
+export function addTitle() {
+  const near = selectedSpan()
+  let id = ''
+  try {
+    const next = edit(state().history, (p) => {
+      id = insertTitle(p, player.snapshot().time, near?.kind === 'title' ? near.trackId : undefined)
+    })
+    const { fps } = next.project.canvas
+    commit(
+      next,
+      id,
+      frameUs(Math.ceil(((spanOf(id, compile(next.project))!.start + US / 2) * fps) / US), fps),
+    )
+  } catch (error) {
+    notify(explain(error))
+  }
+}
+/** Sets one edge of the selected title in timeline time. */
+export function trimTitleEdge(edge: 'start' | 'end', us: number) {
+  const id = state().selected
+  if (id) change((p) => trimTitle(p, id, edge, us))
+}
+/** The clip a split acts on: the selection, else the topmost visible video clip at the playhead. */
 export function splitTarget(t: number) {
   const { timeline } = state()
   const span = selectedSpan() ?? timeline.evaluate(t)
@@ -123,7 +150,7 @@ export function erase(lift = false) {
   const span = selectedSpan()
   if (!span) return
   const next = edit(state().history, (p) => remove(p, span.clip.id, lift))
-  const clips = next.project.sequence.tracks[span.trackIndex]!.clips
+  const clips: { id: string }[] = next.project.sequence.tracks[span.trackIndex]!.clips
   commit(next, lift ? null : (clips[Math.min(span.index, clips.length - 1)]?.id ?? null), span.start)
 }
 export function move(to: number) {
@@ -174,7 +201,7 @@ export function trimEdge(edge: 'inUs' | 'outUs', us: number) {
 /** Mutes or unmutes every track. */
 export function muteAll(muted: boolean) {
   change((p) => {
-    for (const track of p.sequence.tracks) track.muted = muted
+    for (const track of p.sequence.tracks) if (track.type === 'video') track.muted = muted
   })
 }
 export async function switchProject(project: Project, restoring = false) {

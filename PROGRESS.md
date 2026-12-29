@@ -72,10 +72,29 @@ New folder. No existing project was changed. The plan and module boundaries are 
 * Only video files can be imported. Many simultaneous large sources, long timelines, sustained A/V sync, memory use, relinking in a browser test, Safari and Firefox are untested for layers.
 * Phase 1 limits not mentioned here still apply.
 
+## Phase 2 · Title overlays complete in Chrome
+
+### Implemented
+
+* Title tracks and title clips. Add with the **Title** button or **T**. Edit text, start, duration, font, size, colour, alignment, position, entrance and exit (none, fade, slide up, zoom, with adjustable length). Titles can be dragged, trimmed, split, duplicated, deleted, hidden and locked. Typing in one visit to the text field is one undo step.
+* Schema 3 adds `type: 'title'` tracks. The 2 → 3 migration changes only the version. `project-v2.json` was produced by the schema 2 code. The backup key is now `before-schema-3:<project id>`, and earlier backups are kept.
+* `src/engine/renderer/title.ts` lays out, animates and draws titles. `compose` calls it for both preview and export. `src/config/fonts.ts` lists the fonts.
+
+### Verified
+
+* 42 unit tests, both builds, and five browser suites. The new titles suite exported three titles, two at once, to MP4 and WebM. See [docs/verification](docs/verification/README.md). The earlier four suites pass unchanged except for the new schema number.
+
+### Known limitations
+
+* Fonts come from the computer. Another computer without a font uses the next one in its stack, which can change line breaks.
+* Titles have one style each. No outline, shadow, background or on-canvas dragging. Low contrast text on a busy picture can be hard to read.
+* Titles do not follow when a video edit shifts clips on a video track.
+* Schema 2 was the first layered version. A schema 2 or older editor cannot open a saved schema 3 project.
+
 ### Next milestone · Checkpoint C
 
-1. Audio-only import and audio tracks. Widen `trackSchema.type` and let assets omit picture fields, which needs schema 3 with a migration and fixture. `mix` in `src/engine/audio/render.ts` already accepts any parts. The preview slots need audio elements. Then fades and waveforms.
-2. Text overlays, with fonts loaded before preview and export. Adjustable snapping threshold.
+1. Audio-only import and audio tracks. Widen `trackSchema.type` and let assets omit picture fields, which needs schema 4 with a migration and fixture. `mix` in `src/engine/audio/render.ts` already accepts any parts. The preview slots need audio elements. Then fades and waveforms.
+2. Adjustable snapping threshold. Bundled fonts, loaded before preview and export, if titles must look the same on every computer.
 3. One real cross-dissolve using source handles. Same-track clips cannot overlap, so model it as a transition between neighbours.
 4. Cleanup of stale `frameforge-output-*` files, clearer storage errors, then the Safari export error.
 

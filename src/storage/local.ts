@@ -56,7 +56,7 @@ export async function lastProject() {
   const value = id && (await read<unknown>('projects', id))
   return value ? readProject(value) : null
 }
-const backupKey = (id: string) => 'before-schema-' + schemaVersion + ':' + id
+const backupKey = (id: string, version = schemaVersion) => 'before-schema-' + version + ':' + id
 const outdated = (value: unknown) => {
   try {
     return versionOf(value) < schemaVersion
@@ -124,7 +124,8 @@ export async function deleteProject(id: string) {
     .filter((key) => !retained.has(key))
   await write(['projects', 'files', 'posters', 'settings'], (tx) => {
     tx.objectStore('projects').delete(id)
-    tx.objectStore('settings').delete(backupKey(id))
+    // Backups exist since schema 2.
+    for (let v = 2; v <= schemaVersion; v++) tx.objectStore('settings').delete(backupKey(id, v))
     for (const key of unused) {
       tx.objectStore('files').delete(key)
       tx.objectStore('posters').delete(key)

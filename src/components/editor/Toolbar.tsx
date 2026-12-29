@@ -120,6 +120,7 @@ export function Help({ close }: { close: () => void }) {
           ['Play / Pause', 'Space'],
           ['Step one frame', '← / →'],
           ['Split at playhead', 'S'],
+          ['Add title at playhead', 'T'],
           ['Delete clip and close gap', 'Delete / Backspace'],
           ['Delete clip and leave gap', 'Shift + Delete'],
           ['Move clip without snapping', 'Alt + drag'],

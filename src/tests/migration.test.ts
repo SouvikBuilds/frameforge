@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import v1 from './fixtures/project-v1.json'
+import v2 from './fixtures/project-v2.json'
 import { newVisual, readProject } from '../types/project'
 import { compile, frameUs, sampleTime } from '../engine/timeline'
 import { sampleAt } from '../engine/audio/render'
@@ -24,7 +25,7 @@ describe('schema 1 migration', () => {
     expect(source).toEqual(v1)
     const { sequence, schemaVersion, ...rest } = p
     const { sequence: before, schemaVersion: _, ...expected } = v1
-    expect(schemaVersion).toBe(2)
+    expect(schemaVersion).toBe(3)
     expect(rest).toEqual(expected)
     expect({ id: sequence.id, name: sequence.name }).toEqual({ id: before.id, name: before.name })
     expect(sequence.tracks).toHaveLength(1)
@@ -76,8 +77,8 @@ describe('schema 1 migration', () => {
   it('chains from version 0', () => {
     const { muted: _, ...track } = v1.sequence.track
     const p = readProject({ ...v1, schemaVersion: 0, sequence: { ...v1.sequence, track } })
-    expect(p.schemaVersion).toBe(2)
-    expect(p.sequence.tracks[0]!.muted).toBe(false)
+    expect(p.schemaVersion).toBe(3)
+    expect(compile(p).videos[0]!.track.muted).toBe(false)
   })
   it('rejects damaged references, extra fields and unsupported versions', () => {
     const lost = copy()
@@ -87,7 +88,22 @@ describe('schema 1 migration', () => {
     range.sequence.track.clips[4]!.outUs = 7340001
     expect(() => readProject(range)).toThrow()
     expect(() => readProject({ ...v1, extra: 1 })).toThrow()
-    expect(() => readProject({ ...v1, schemaVersion: 3 })).toThrow('different editor version')
+    expect(() => readProject({ ...v1, schemaVersion: 4 })).toThrow('different editor version')
     expect(() => readProject({ ...v1, schemaVersion: -1 })).toThrow('different editor version')
+  })
+})
+
+describe('schema 2 migration', () => {
+  it('changes only the version of a layered project', () => {
+    const p = readProject(structuredClone(v2))
+    expect(p).toEqual({ ...v2, schemaVersion: 3 })
+    const t = compile(p)
+    expect(t.videos.map((l) => l.audible)).toEqual([false, true])
+    expect(t.layers(3_000_000).map((l) => l.trackIndex)).toEqual([1])
+  })
+  it('rejects a damaged layered project', () => {
+    const p = structuredClone(v2)
+    p.assets.splice(0, 1)
+    expect(() => readProject(p)).toThrow()
   })
 })

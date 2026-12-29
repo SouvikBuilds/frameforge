@@ -1,5 +1,14 @@
-import { compose } from '../renderer/compose'
-import { clamp, compile, frameAt, frameUs, sampleTime, US, type Layer, type Span } from '../timeline'
+import { compose, type Drawable } from '../renderer/compose'
+import {
+  clamp,
+  compile,
+  frameAt,
+  frameUs,
+  sampleTime,
+  US,
+  type MediaLayer,
+  type MediaSpan,
+} from '../timeline'
 import { media } from '../media/library'
 import { newProject, type Project } from '../../types/project'
 
@@ -9,13 +18,13 @@ type Slot = {
   video: HTMLVideoElement
   url: string
   storageId: string
-  span: Span | null
+  span: MediaSpan | null
   cued: string
   output?: { source: MediaElementAudioSourceNode; gain: GainNode }
 }
 const cueAhead = 1.5 * US
-const position = (at: Layer) => sampleTime(at.sourceUs, at.clip.outUs, Math.max(0, at.asset.firstUs))
-const timeOf = (span: Span, v: HTMLVideoElement) =>
+const position = (at: MediaLayer) => sampleTime(at.sourceUs, at.clip.outUs, Math.max(0, at.asset.firstUs))
+const timeOf = (span: MediaSpan, v: HTMLVideoElement) =>
   span.start + Math.round(v.currentTime * US) - Math.max(0, span.asset.firstUs) - span.clip.inUs
 
 export class Player {
@@ -73,7 +82,7 @@ export class Player {
   }
   /** Routes every element through its track gain and applies mute and solo. */
   private connect() {
-    for (const { track, audible } of this.timeline.lanes) {
+    for (const { track, audible } of this.timeline.videos) {
       const slot = this.slots.get(track.id)
       if (!slot) continue
       if (this.audio && !slot.output) {
@@ -134,12 +143,12 @@ export class Player {
   }
   /** Clips that must play at t: visible picture, or sound from a hidden track. */
   private needed(t: number) {
-    return this.timeline.lanes.flatMap((lane) => {
+    return this.timeline.videos.flatMap((lane) => {
       const at = lane.evaluate(t)
       return at && (lane.visible || (lane.audible && at.asset.audio)) ? at : []
     })
   }
-  private prepare(slot: Slot, at: Layer, file: File, done: () => void, fail: () => void) {
+  private prepare(slot: Slot, at: MediaLayer, file: File, done: () => void, fail: () => void) {
     const v = slot.video
     const changed = slot.storageId !== at.asset.storageId
     if (changed) {
@@ -162,11 +171,20 @@ export class Player {
     if (changed || Math.abs(v.currentTime - target) > 0.0000001) v.currentTime = target
     else ready()
   }
-  private draw() {
+  /** Video layers show their element's current frame. Titles are evaluated at t. */
+  private draw(t: number) {
     if (!this.ctx) return
-    const layers = this.timeline.lanes.flatMap((lane) => {
+    const at = Math.min(t, this.timeline.total - 1)
+    const layers = this.timeline.lanes.flatMap((lane): Drawable[] => {
+      if (!lane.visible) return []
+      if (lane.type === 'title') {
+        const layer = lane.evaluate(at)
+        if (!layer) return []
+        const { title, durationUs } = layer.clip
+        return [{ title, localUs: layer.localUs, durationUs }]
+      }
       const slot = this.slots.get(lane.track.id)
-      return lane.visible && slot?.span ? { image: slot.video, visual: slot.span.clip.visual } : []
+      return slot?.span ? [{ image: slot.video, visual: slot.span.clip.visual }] : []
     })
     compose(this.ctx, layers, this.project.canvas)
   }
@@ -194,7 +212,7 @@ export class Player {
     // Wait for every layer, so a composite never mixes frames from two positions.
     let pending = available.length
     const start = () => {
-      this.draw()
+      this.draw(t)
       if (!this.clock.playing) return
       const active = [...this.slots.values()].filter((s) => s.span)
       void Promise.all(
@@ -227,7 +245,7 @@ export class Player {
   /** Brings slots in line with the timeline at t. Returns a time that needs a full resync, if any. */
   private advance(t: number, generation: number) {
     const needed = new Map(this.needed(t).map((at) => [at.trackId, at]))
-    for (const lane of this.timeline.lanes) {
+    for (const lane of this.timeline.videos) {
       const at = needed.get(lane.track.id)
       const slot = this.slots.get(lane.track.id)
       const current = slot?.span
@@ -258,7 +276,7 @@ export class Player {
   }
   /** Loads the next clip of an idle track early, so a layer can enter without pausing the others. */
   private cue(t: number) {
-    for (const lane of this.timeline.lanes) {
+    for (const lane of this.timeline.videos) {
       const next = lane.spans[lane.locate(t)]
       if (!next || next.start <= t || next.start - t > cueAhead * this.clock.speed) continue
       if (!lane.visible && !(lane.audible && next.asset.audio)) continue
@@ -281,7 +299,7 @@ export class Player {
       elapsed = (now - this.wall) * 1000 * this.clock.speed
     this.wall = now
     // The lowest playing layer is the clock. Gaps run on wall time.
-    const active = this.timeline.lanes.flatMap((lane) => this.slots.get(lane.track.id) ?? [])
+    const active = this.timeline.videos.flatMap((lane) => this.slots.get(lane.track.id) ?? [])
     const master = active.find((s) => s.span && !s.video.ended && !s.video.paused)
     const measured = master ? timeOf(master.span!, master.video) : this.clock.time + elapsed
     const t = Math.max(this.clock.time, Math.round(measured))
@@ -304,7 +322,7 @@ export class Player {
     }
     if (master) master.video.playbackRate = this.clock.speed
     this.cue(t)
-    if (active.every((s) => !s.span || s.video.readyState >= 2)) this.draw()
+    if (active.every((s) => !s.span || s.video.readyState >= 2)) this.draw(t)
     this.update({ time: t })
     this.raf = requestAnimationFrame(() => this.tick(generation))
   }

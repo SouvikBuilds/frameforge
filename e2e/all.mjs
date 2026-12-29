@@ -2,7 +2,7 @@
 import { spawn } from 'node:child_process'
 import { generate } from './fixture.mjs'
 generate()
-const suites = ['workflow', 'multitrack', 'migration', 'gaps']
+const suites = ['workflow', 'multitrack', 'migration', 'gaps', 'titles']
 const codes = await Promise.all(
   suites.map(
     (name) =>

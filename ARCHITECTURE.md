@@ -11,7 +11,7 @@
 
 React editor → Zustand project and Immer history → timeline compiler → evaluation at an integer microsecond → source timestamp and composition → preview or offline export.
 
-Schema 2 stores ordered tracks. Each clip has an explicit integer start and a separate source range. Source out is exclusive. Clip end and total duration are derived. The compiler indexes assets and builds one sorted span list per track, and binary search resolves each track at any time. A frame boundary is calculated from its absolute index, never by adding rounded deltas. Each decoder converts to seconds only at its API boundary. Trim coordinates are relative to the source video's first displayed timestamp.
+Schema 3 stores ordered tracks of type `video` or `title`. Each clip has an explicit integer start. A video clip has a separate source range and a title has a duration. Source out is exclusive. Clip end and total duration are derived. The compiler indexes assets and builds one sorted span list per track, and binary search resolves each track at any time. A frame boundary is calculated from its absolute index, never by adding rounded deltas. Each decoder converts to seconds only at its API boundary. Trim coordinates are relative to the source video's first displayed timestamp.
 
 ### Track rules
 
@@ -21,13 +21,14 @@ Schema 2 stores ordered tracks. Each clip has an explicit integer start and a se
 * Gaps are black and silent. The sequence ends at the latest clip end, including hidden and muted tracks.
 * Hiding affects picture only. Mute and solo affect sound only. Mute wins over solo.
 * A lock blocks every clip edit, moves in either direction and track removal. Track switches and undo still work.
+* Titles stay on title tracks, which are created above all video tracks. Title edits never shift other titles. Splitting a title removes the animations at the cut. With nothing selected, a split acts on video.
 * Position is a fraction of the canvas. Crop is a fraction of the source and masks without rescaling. Scale and rotation turn around the anchor.
 
 A project owns metadata and references only. Files, poster URLs and decoded samples have separate lifetimes. IndexedDB stores snapshots, with browser-local media in OPFS and a Blob fallback. An exported JSON project can be moved separately and relinked. File origin storage and a hosted origin are separate. A bounded patch history records edits. Playback position, selection, zoom and transient dragging stay outside serialized data.
 
 ## Rendering boundary
 
-`compose` in `src/engine/renderer/compose.ts` is the only code that places layers. Preview and export pass it images and the same `visual` data. It uses Canvas 2D on black.
+`compose` in `src/engine/renderer/compose.ts` is the only code that places layers. Preview and export pass it images and the same `visual` data. It uses Canvas 2D on black. Titles are drawn by `title.ts` from the clip and the time inside it, with no stored state. Text wraps at 90 percent of the canvas width, and size and offsets are fractions of the canvas. Fonts are system fonts, so nothing loads before rendering.
 
 Preview keeps one media element per track. The lowest playing layer is the clock, and gaps run on wall time. A seek waits for every layer before drawing. During playback, other layers are held to the clock by small speed changes, or a seek above 0.3 s of drift.
 

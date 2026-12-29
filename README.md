@@ -16,6 +16,10 @@ Click **+** above the track names to add a video track. Higher tracks cover lowe
 
 Each track has buttons to hide, mute, solo and lock it. Set track gain in the inspector with no clip selected. **Shift+Delete** removes a clip and leaves a gap. Gaps are black and silent.
 
+### Titles
+
+Move the playhead and press **T**, or click **Title** in the timeline toolbar. Type the text in the inspector and set its start, duration, font, size, colour, alignment, position and animations. Press Enter in the text for a new line. Long lines wrap. Drag a title to move it, or drag its edges to change its length. To show two titles at once, click the **T** above the track names to add another title track.
+
 The keyboard icon lists shortcuts and browser API availability. The two panel buttons hide or reveal the side panels. Drag the horizontal divider to resize the timeline.
 
 ## Save and restore
@@ -42,7 +46,7 @@ Run commands from this directory. The static site build is **npm run build:web**
 | `npm run typecheck` | Strict TypeScript |
 | `npm run lint` | Oxlint |
 | `npm test` | Timeline, tracks, migration, history, mixer and layout unit tests |
-| `npm run test:e2e` | Four Playwright suites in installed Chrome (single track, layers, migration, gaps) with independently decoded exports. Run a full build first |
+| `npm run test:e2e` | Five Playwright suites in installed Chrome (single track, layers, titles, migration, gaps) with independently decoded exports. Run a full build first |
 | `npm run test:browser-page` | Generate an isolated test page in .test-results after a full build |
 | `npm run test:outputs` | Compare the saved verification files with the programmatically generated source |
 

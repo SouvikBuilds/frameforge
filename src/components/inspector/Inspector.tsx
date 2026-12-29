@@ -1,3 +1,4 @@
+import { useRef } from 'react'
 import {
   SlidersHorizontal,
   Clapperboard,
@@ -7,12 +8,30 @@ import {
   Timer,
   Info,
   Move,
+  Sparkles,
+  Type,
+  AlignLeft,
+  AlignCenter,
+  AlignRight,
 } from 'lucide-react'
 import { Button } from '../ui/button'
 import { change, muteAll, select, trimEdge, useEditor } from '../../stores/editor'
 import { media } from '../../engine/media/library'
-import { timecode, frameUs, setTrack, setVisual, trim, US, type Span } from '../../engine/timeline'
-import { newVisual, type Project, type Visual } from '../../types/project'
+import {
+  relocate,
+  setTitle,
+  trimTitle,
+  timecode,
+  frameUs,
+  setTrack,
+  setVisual,
+  trim,
+  US,
+  type MediaSpan,
+  type TitleSpan,
+} from '../../engine/timeline'
+import { fontIds, fonts, type FontId } from '../../config/fonts'
+import { newVisual, type Project, type Title, type Visual } from '../../types/project'
 function Field({ label, value }: { label: string; value: string }) {
   return (
     <div className="field">
@@ -67,7 +86,7 @@ export function Inspector() {
     selection = useEditor((s) => s.selected)
   const span = t.spans.find((s) => s.clip.id === selection)
   const { fps, width, height } = p.canvas
-  const silent = p.sequence.tracks.every((track) => track.muted)
+  const silent = t.videos.every(({ track }) => track.muted)
   return (
     <section className="panel inspector">
       <header className="panel-head">
@@ -82,8 +101,15 @@ export function Inspector() {
         )}
       </header>
       <div className="scroll">
-        {span ? (
+        {span?.kind === 'media' ? (
           <ClipPanel
+            key={span.clip.id}
+            span={span}
+            canvas={p.canvas}
+            locked={t.lanes[span.trackIndex]!.track.locked}
+          />
+        ) : span ? (
+          <TitlePanel
             key={span.clip.id}
             span={span}
             canvas={p.canvas}
@@ -138,7 +164,7 @@ export function Inspector() {
                   <span />
                 </button>
               </div>
-              {p.sequence.tracks.map((track) => (
+              {t.videos.map(({ track }) => (
                 <NumberField
                   key={track.id}
                   label={track.name + ' gain'}
@@ -154,7 +180,7 @@ export function Inspector() {
             <p className="help">
               <Info />
               {t.total
-                ? 'Select a clip on the timeline to adjust its source in and out points.'
+                ? 'Select a clip or title on the timeline to edit it.'
                 : 'First clip sets size and frame rate.'}
             </p>
           </>
@@ -163,7 +189,15 @@ export function Inspector() {
     </section>
   )
 }
-function ClipPanel({ span, canvas, locked }: { span: Span; canvas: Project['canvas']; locked: boolean }) {
+function ClipPanel({
+  span,
+  canvas,
+  locked,
+}: {
+  span: MediaSpan
+  canvas: Project['canvas']
+  locked: boolean
+}) {
   const { clip, asset } = span
   const { fps } = canvas
   return (
@@ -261,6 +295,181 @@ function ClipPanel({ span, canvas, locked }: { span: Span; canvas: Project['canv
           }
         />
         <Field label="File size" value={(asset.size / 1e6).toFixed(2) + ' MB'} />
+      </div>
+    </>
+  )
+}
+const alignments = [
+  ['left', AlignLeft],
+  ['center', AlignCenter],
+  ['right', AlignRight],
+] as const
+const animations: Record<Title['enter']['type'], string> = {
+  none: 'None',
+  fade: 'Fade',
+  slide: 'Slide up',
+  zoom: 'Zoom',
+}
+type TitleProps = { span: TitleSpan; canvas: Project['canvas']; locked: boolean }
+function TitlePanel({ span, canvas, locked }: TitleProps) {
+  const { id, title } = span.clip
+  // Typing in one visit to the field, or one pass over the color picker, is one undo step.
+  const visit = useRef(0)
+  const set = (patch: Partial<Title>, merge?: string) =>
+    change((p) => setTitle(p, id, patch), merge && merge + id + visit.current)
+  const begin = () => {
+    visit.current = Date.now()
+  }
+  return (
+    <>
+      <div className="group">
+        <h3>
+          <Type />
+          Title
+        </h3>
+        {locked && <p className="hint">Unlock the track to edit this title.</p>}
+        <textarea
+          className="title-text"
+          aria-label="Title text"
+          rows={3}
+          maxLength={2000}
+          disabled={locked}
+          value={title.text}
+          onFocus={begin}
+          onChange={(e) => set({ text: e.target.value }, 'text')}
+        />
+        <NumberField
+          label="Start"
+          unit="s"
+          min={0}
+          max={86400}
+          disabled={locked}
+          value={span.start / US}
+          commit={(n) => change((p) => relocate(p, id, span.trackId, n * US))}
+        />
+        <NumberField
+          label="Duration"
+          unit="s"
+          min={0}
+          max={86400}
+          disabled={locked}
+          value={(span.end - span.start) / US}
+          commit={(n) => change((p) => trimTitle(p, id, 'end', span.start + n * US))}
+        />
+      </div>
+      <div className="group">
+        <h3>
+          <Move />
+          Style
+        </h3>
+        <div className="field">
+          <label htmlFor="font">Font</label>
+          <select
+            id="font"
+            disabled={locked}
+            value={title.font}
+            onChange={(e) => set({ font: e.target.value as FontId })}
+          >
+            {fontIds.map((font) => (
+              <option key={font} value={font}>
+                {fonts[font].name}
+              </option>
+            ))}
+          </select>
+        </div>
+        <NumberField
+          label="Size"
+          unit="px"
+          min={canvas.height * 0.01}
+          max={canvas.height}
+          disabled={locked}
+          value={title.size * canvas.height}
+          commit={(n) => set({ size: n / canvas.height })}
+        />
+        <div className="field">
+          <label htmlFor="color">Color</label>
+          <input
+            id="color"
+            type="color"
+            disabled={locked}
+            value={title.color}
+            onFocus={begin}
+            onChange={(e) => set({ color: e.target.value.toLowerCase() }, 'color')}
+          />
+        </div>
+        <div className="field">
+          Alignment
+          <div className="row">
+            {alignments.map(([align, Icon]) => (
+              <Button
+                key={align}
+                title={'Align ' + align}
+                aria-pressed={title.align === align}
+                disabled={locked}
+                onClick={() => set({ align })}
+              >
+                <Icon />
+              </Button>
+            ))}
+          </div>
+        </div>
+        {(['x', 'y'] as const).map((axis) => {
+          const size = axis === 'x' ? canvas.width : canvas.height
+          return (
+            <NumberField
+              key={axis}
+              label={'Position ' + axis.toUpperCase()}
+              unit="px"
+              min={-2 * size}
+              max={2 * size}
+              disabled={locked}
+              value={title[axis] * size}
+              commit={(n) => set({ [axis]: n / size })}
+            />
+          )
+        })}
+      </div>
+      <div className="group">
+        <h3>
+          <Sparkles />
+          Animation
+        </h3>
+        {(['enter', 'exit'] as const).map((side) => {
+          const name = side === 'enter' ? 'Entrance' : 'Exit',
+            value = title[side]
+          return (
+            <div key={side}>
+              <div className="field">
+                <label htmlFor={side}>{name}</label>
+                <select
+                  id={side}
+                  disabled={locked}
+                  value={value.type}
+                  onChange={(e) =>
+                    set({ [side]: { ...value, type: e.target.value as Title['enter']['type'] } })
+                  }
+                >
+                  {Object.entries(animations).map(([type, label]) => (
+                    <option key={type} value={type}>
+                      {label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              {value.type !== 'none' && (
+                <NumberField
+                  label={name + ' length'}
+                  unit="s"
+                  min={0}
+                  max={10}
+                  disabled={locked}
+                  value={value.us / US}
+                  commit={(n) => set({ [side]: { ...value, us: Math.round(n * US) } })}
+                />
+              )}
+            </div>
+          )
+        })}
       </div>
     </>
   )

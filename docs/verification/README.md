@@ -41,3 +41,11 @@ Preview was compared at eight frames, including both sides of each overlay edge,
 The migration suite stored a schema 1 record, exported it with 84 of 84 matching frames, and confirmed the backup copy after two saves. The gap suite confirmed black picture and digital silence in a one-second gap.
 
 These are short, small files. They do not show performance with large media, many layers or long projects.
+
+# Phase 2 verification · Titles
+
+Same browser, date and commands. The project has the Phase 1 fixture and three titles: Impact, centred, sliding in and fading out from 0.5 s to 2.5 s. Georgia, two lines, left aligned, from 2.5 s to 4 s with a zoom exit. Courier, right aligned, on a second title track from 1 s to 2.25 s.
+
+[titles.mp4](titles.mp4) and [titles.webm](titles.webm) were decoded and compared with an export of the same project with its titles hidden. Every frame was checked for the presence or absence of the expected text, except frames where a title is fading or sliding. Alignment, the slide, the fade and the unchanged 500 Hz tone were also checked.
+
+Preview text was compared with the MP4 at ten frames, before and after a reload. Its edges agreed within two pixels, and shifting it by one pixel in any direction made the match worse. The letters are not pixel-identical, because compression softens them in the file. Playback ran through a title that continued after the end of the video.

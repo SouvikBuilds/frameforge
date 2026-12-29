@@ -1,5 +1,5 @@
 import { AudioSampleSink, type InputAudioTrack } from 'mediabunny'
-import { US, type Span } from '../timeline'
+import { US, type MediaSpan } from '../timeline'
 
 import { RATE } from './rate'
 export const block = 2048
@@ -17,7 +17,7 @@ export function stereo(data: Float32Array[], index: number) {
 }
 // Round absolute boundaries once so adjacent edits neither lose nor repeat audio samples.
 // Yields contiguous interleaved stereo covering exactly the span's sample range.
-export async function* spanAudio(span: Span, track: InputAudioTrack | null) {
+export async function* spanAudio(span: MediaSpan, track: InputAudioTrack | null) {
   const start = sampleAt(span.start),
     end = sampleAt(span.end)
   const source = (span.asset.firstUs + span.clip.inUs) / US
