@@ -1,0 +1,57 @@
+# FrameForge architecture
+
+## Delivery plan
+
+1. Establish the schema, deterministic evaluation contract, browser capability checks, project structure and tests.
+2. Build one continuous picture track with linked source audio, a media bin, storage and a reversible trim, split, reorder and delete workflow.
+3. Connect the preview clock and an independent offline encoder to identical edit decisions. Verify a real file through the UI and inspect the encoded result before expanding scope.
+4. Follow the staged roadmap in PROGRESS.md. Multi-track work starts after the single-track workflow passes.
+
+## Data flow
+
+React editor → Zustand project and Immer history → timeline compiler → evaluation at an integer microsecond → source timestamp and composition → preview or offline export.
+
+Schema 2 stores ordered tracks. Each clip has an explicit integer start and a separate source range. Source out is exclusive. Clip end and total duration are derived. The compiler indexes assets and builds one sorted span list per track, and binary search resolves each track at any time. A frame boundary is calculated from its absolute index, never by adding rounded deltas. Each decoder converts to seconds only at its API boundary. Trim coordinates are relative to the source video's first displayed timestamp.
+
+### Track rules
+
+* `tracks[0]` is the bottom layer. Later tracks draw on top. The timeline lists the top layer first.
+* Clips on one track never overlap. A moved or dropped clip takes the nearest free gap that fits. Nothing is overwritten or pushed.
+* Trim, duplicate and ripple delete shift later clips on the same track only. Moving a clip and Shift+Delete leave a gap.
+* Gaps are black and silent. The sequence ends at the latest clip end, including hidden and muted tracks.
+* Hiding affects picture only. Mute and solo affect sound only. Mute wins over solo.
+* A lock blocks every clip edit, moves in either direction and track removal. Track switches and undo still work.
+* Position is a fraction of the canvas. Crop is a fraction of the source and masks without rescaling. Scale and rotation turn around the anchor.
+
+A project owns metadata and references only. Files, poster URLs and decoded samples have separate lifetimes. IndexedDB stores snapshots, with browser-local media in OPFS and a Blob fallback. An exported JSON project can be moved separately and relinked. File origin storage and a hosted origin are separate. A bounded patch history records edits. Playback position, selection, zoom and transient dragging stay outside serialized data.
+
+## Rendering boundary
+
+`compose` in `src/engine/renderer/compose.ts` is the only code that places layers. Preview and export pass it images and the same `visual` data. It uses Canvas 2D on black.
+
+Preview keeps one media element per track. The lowest playing layer is the clock, and gaps run on wall time. A seek waits for every layer before drawing. During playback, other layers are held to the clock by small speed changes, or a seek above 0.3 s of drift.
+
+Offline export samples the timeline on an independent frame grid through Mediabunny and WebCodecs. A dedicated worker owns the output canvas, encoders and muxer. Neither export nor preview records the screen. The main thread owns worker cancellation and file delivery. Codec checks apply to the selected dimensions and audio topology. Use SDR sources. No HDR or calibrated Rec.709 guarantee yet.
+
+The intended later pipeline replaces the preview decoder with bounded WebCodecs queues, then adds GPU composition with WebGL2 fallback. Extend the evaluator to keyframes before adding effects. Keep the render contract shared. Add worker, AI, plugin and backend modules only as behavior is implemented.
+
+## API references
+
+[Mediabunny sinks](https://mediabunny.dev/guide/media-sinks), [sources](https://mediabunny.dev/guide/media-sources), [outputs](https://mediabunny.dev/guide/writing-media-files), [WebCodecs](https://developer.mozilla.org/en-US/docs/Web/API/VideoEncoder), [OPFS](https://developer.mozilla.org/en-US/docs/Web/API/File_System_API/Origin_private_file_system) and [shadcn/ui Button](https://ui.shadcn.com/docs/components/button).
+
+## Implementation map
+
+| Boundary | Code | Responsibility |
+| --- | --- | --- |
+| Editor shell | src/app, src/components, src/hooks | React panels, native dialogs and keyboard controls. The local button is a compact adaptation of the shadcn/ui button pattern. |
+| Project and history | src/types/project.ts, src/stores/editor.ts, src/engine/history | Zod validation, schema migration, 80 transactions of Immer patches and Zustand command dispatch |
+| Media | src/engine/media, src/engine/decoder, src/storage | Browser playback check, primary tracks, dimensions, first PTS, sampled packet rate, poster, OPFS streams and IndexedDB |
+| Evaluation | src/engine/timeline | Per-track spans, layer queries, collision policy, snapping, frame grid and all clip and track edits |
+| Playback and drawing | src/engine/playback, src/engine/renderer | One element per track, clock, drift correction, Web Audio gain, generation guards and shared Canvas 2D composition |
+| Offline render | src/engine/export, src/engine/audio, src/workers | Independent worker, layer frames from sorted source timestamps, bounded audio mixing, muxing, validation and download |
+
+Export takes a structured clone of project metadata and referenced File handles. The worker opens a video input when a clip becomes active and closes it at the clip's end, with a pool of two canvases each, and awaits each encoder write. Audio inputs open separately. Audio is trimmed against the same source offsets, resampled by linear interpolation to 48 kHz stereo, multiplied by track gain, summed in fixed blocks and limited at full scale. Mono duplicates to left and right. Silent intervals receive zeros. No decoded audio or frames enter project history.
+
+For estimated outputs over 8 MiB the worker attempts chunked OPFS storage. It uses a 192 MiB capped buffer for short exports and as a fallback where temporary file storage is unavailable. Reopening the muxed file checks stream codecs, canvas dimensions, duration and a decoded frame. Cancelling terminates the dedicated worker. A temporary output stays available until the export dialog is closed, with a grace period after download. An abrupt tab shutdown may leave temporary entries.
+
+The hosted build splits the decoder and export worker into separate local assets. The portable build inlines dependencies and licensing notices. The static host requires no application server and contains no remote models, telemetry or account calls.

@@ -1,0 +1,82 @@
+# FrameForge progress
+
+## Phase 0 · Foundation
+
+New folder. No existing project was changed. The plan and module boundaries are recorded in ARCHITECTURE.md. Local npm registry access and listening sockets are restricted in the build shell. Core dependencies are staged from local caches and public npm release archives. Browser testing and schema checks are pending.
+
+### Phase 0 checkpoint
+
+* Created AGENTS.md, ARCHITECTURE.md, PROGRESS.md, Vite and TypeScript configuration, brand configuration, capability detection, schema, timeline and patch history with tests.
+* Checked Mediabunny 1.66.8 declarations and package exports locally. React 19, Vite 8, Tailwind 4, strict TypeScript 7 and Oxlint run locally. Seven Vitest tests passed, typecheck and lint passed. Initial diagnostic shell built in 73 ms with a 68.53 kB gzipped JS entry on Node 22.16.0. This is not an editor performance measurement.
+* The first live Chrome probe lost focus. Runtime availability still needs confirmation in the complete workflow. No encoder claims yet. Next is the single-track import, playback, editing, persistence and offline export path.
+
+## Phase 1 · Single-track workflow complete in Chrome
+
+### Implemented
+
+* A charcoal desktop editor with a media grid/list, search, source thumbnails, contextual trim controls, resizable timeline, collapsible side panels, transport, safe guides, fullscreen and keyboard help.
+* Drag/drop or file picker import, metadata and compatibility checks for MP4, MOV and WebM video, asset duplicate checks, and relinking. Clicking a thumbnail adds the asset to the sequence. Visuals and original sound stay linked.
+* One gapless track, reversible trims, split, ripple delete, duplicate, reorder, frame stepping, scrubbing, zoom, loop and preview speed. Timeline rendering limits clip elements and ruler ticks to the visible neighborhood.
+* Named local projects, autosave, manual save, reopen, JSON import/download, local project deletion and OPFS with IndexedDB fallback. A JSON export omits media.
+* Runtime-supported H.264/AAC MP4 or VP9/VP8 Opus WebM export with bitrate, audio, filename, progress, cancellation, output re-read and download. No backend. No AI models.
+* Files added under src/app, components, engine, config, hooks, services, storage, stores, types, workers, tests, e2e, scripts, public and docs. Root configuration includes package metadata and lockfile, TypeScript, Vite and Vercel settings. The project includes a static dist build and a portable ../FrameForge.html.
+
+### Verified
+
+* Strict TypeScript, Oxlint and all 10 Vitest tests passed. Both Vite builds passed. npm ls resolved the dependency tree. An offline npm ci dry run passed. A clean online reinstall was unavailable because the shell could not reach the registry.
+* Chrome completed the separate local browser test using the production UI, generated footage and real workers. A 500 ms in trim, a split, delete, undo, save, reload, cancel and successful MP4 and WebM exports were exercised. [Independent checks and samples](docs/verification/README.md) include a complete decode, audio presence and all 84 expected source frames in order for both files.
+* Corrected a fractional-timestamp bug that initially chose the previous source frame 28 times at 24 fps. A dedicated unit test and the decoded-file comparisons cover this regression.
+* Final hosted build measured 118.39 kB compressed entry JavaScript and 6.89 kB compressed CSS. The 77.78 kB compressed decoder chunk loads on demand. The standalone build intentionally triggers Vite's large-chunk advisory because all worker code is bundled. The small browser fixture reached the validated MP4 download control in about 407 ms on one run. No large-media performance guarantees.
+
+### Known limitations and pending verification
+
+* Chrome is the verified target. Safari initially failed export with an I/O error. After adjusting the small output buffer, the Safari retest was inconclusive. Firefox, VP8, MOV, long projects, cross-device JSON relinking, quota failure, sustained A/V sync and deployed hosting require more tests.
+* Playwright's Chrome subprocess aborted in the restricted shell. The separate browser harness passed. React Testing Library component coverage remains pending. Hardware performance and memory growth need profiling. Some dependency lock entries lack integrity metadata after offline assembly. Regenerate against the registry in a network-enabled checkout before public distribution.
+* Linear resampling, integer FPS, one primary video track and at most two source channels. Output size follows the first clip, with a 1920-pixel long-edge cap. No calibrated color management. Native preview can pause briefly when switching sources. The timeline strip repeats the source poster. There is no live waveform yet.
+* The first implementation uses custom native controls following the shadcn/ui pattern. Dedicated shadcn registry components, configurable shortcut mapping and a command palette remain future work. Browser storage can be evicted. Interrupted exports and undone imports may leave unreferenced local files. Multi-tab concurrent editing is unsupported.
+* No remote deployment or full legal, dependency security or codec distribution audit was performed.
+
+## Phase 2 · Checkpoints A and B complete in Chrome
+
+### Baseline correction
+
+* Playwright launches installed Chrome in an unrestricted shell. The checked-in workflow first failed because it imported a file while the new project was still opening, and imports are ignored while the editor is busy. The test now waits. The application was not at fault.
+
+### Checkpoint A · Schema 2
+
+* `sequence.track` became `sequence.tracks`, ordered from bottom to top (1 to 8). A track has a stable ID, type, name, visible, locked, muted, solo, gain and clips. A clip has an explicit `startUs`, its source range and a `visual` (fit, position, scale, rotation, anchor, opacity, crop). End times and total duration are derived.
+* Migrations run 0 → 1 → 2 on read. Opening never writes. The first save of an older record copies the original to the `settings` store under `before-schema-2:<project id>` in the same transaction. There is no restore button for that copy. Deleting the project deletes it.
+* Unreadable or newer records are left alone, no longer hide the other projects, and still protect their media when another project is deleted.
+* `src/tests/fixtures/project-v1.json` and `migration.test.ts` compare every output frame and audio boundary with a separate statement of the Phase 1 rules.
+
+### Checkpoint B · Layers
+
+* Add and remove tracks, drag clips in time and between tracks (one undo step), hide, mute, solo, lock and per-track gain. Dragged clips snap within 8 screen pixels to clip edges, the playhead and zero. Alt disables snapping. Shift+Delete leaves a gap.
+* Shared compositor for preview and export. The inspector edits all transform fields.
+* One media element per track in preview, with drift correction and early loading of the next clip on an idle track. Offline mixing on the 48 kHz sample grid.
+* Rules are in ARCHITECTURE.md.
+
+### Verified
+
+* Typecheck, lint, 32 unit tests and both builds. `npm run test:e2e` runs four browser suites side by side, all passing. Details and files are in [docs/verification](docs/verification/README.md).
+* The original single-track export still matches 84 of 84 frames, both for a new project and for a stored schema 1 record. A project made and saved in the actual Phase 1 build also reopened in this build with its clips, trim, duration and mute state.
+* The two-source export was decoded outside the editor in MP4 and WebM: 96 of 96 base frames, overlay position, colour and timing, tone levels, hidden, solo, half gain and half opacity.
+* A gap was black and silent in the file, and playback crossed it.
+* Fixed during this work: a seek to the position already loaded left the preview black. Covered by the multi-track suite.
+
+### Known limitations
+
+* **Preview colour differs from export.** The video element and WebCodecs convert colour differently in Chrome. On the test pattern the mean difference is about 9 to 10 of 255. It is largest for SD video without colour tags, which export reads as BT.709. The Phase 1 reference export has the same colours. Decoding the preview with WebCodecs (Phase 3) is the likely fix.
+* Playback still pauses briefly for all layers at a hard cut to another source or a source jump on one track. A layer entering after a gap on its track does not need that pause when it loaded in time.
+* Transform edits commit on Enter or blur. There are no on-canvas handles. The snap distance is fixed. Tracks cannot be renamed or reordered.
+* Only video files can be imported. Many simultaneous large sources, long timelines, sustained A/V sync, memory use, relinking in a browser test, Safari and Firefox are untested for layers.
+* Phase 1 limits not mentioned here still apply.
+
+### Next milestone · Checkpoint C
+
+1. Audio-only import and audio tracks. Widen `trackSchema.type` and let assets omit picture fields, which needs schema 3 with a migration and fixture. `mix` in `src/engine/audio/render.ts` already accepts any parts. The preview slots need audio elements. Then fades and waveforms.
+2. Text overlays, with fonts loaded before preview and export. Adjustable snapping threshold.
+3. One real cross-dissolve using source handles. Same-track clips cannot overlap, so model it as a transition between neighbours.
+4. Cleanup of stale `frameforge-output-*` files, clearer storage errors, then the Safari export error.
+
+Later phases continue in the order given in CLAUDE_HANDOFF.md. Phase 8 cloud work requires an explicit request.

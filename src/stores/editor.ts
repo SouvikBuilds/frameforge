@@ -1,0 +1,271 @@
+import { create } from 'zustand'
+import { edit, history, travel, type Edit, type History } from '../engine/history'
+import {
+  append,
+  compile,
+  duplicate as duplicateClip,
+  frameUs,
+  relocate,
+  remove,
+  reorder,
+  split,
+  trim,
+  type Timeline,
+} from '../engine/timeline'
+import { newProject, readProject, uid, type Asset, type Project } from '../types/project'
+import { ingest, media, restoreMedia } from '../engine/media/library'
+import { lastProject, saveProject } from '../storage/local'
+import { player } from '../engine/playback/player'
+
+type Editor = {
+  history: History
+  timeline: Timeline
+  selected: string | null
+  busy: string
+  notice: string
+  status: 'New' | 'Unsaved' | 'Saving' | 'Saved' | 'Save failed'
+  volatile: boolean
+}
+const initial = newProject()
+export const useEditor = create<Editor>(() => ({
+  history: history(initial),
+  timeline: compile(initial),
+  selected: null,
+  busy: 'Opening editor…',
+  notice: '',
+  status: 'New',
+  volatile: false,
+}))
+export const state = useEditor.getState
+const set = useEditor.setState
+let timer: number | undefined
+export const explain = (error: unknown) => (error instanceof Error ? error.message : String(error))
+export const notify = (notice: string) => set({ notice })
+player.onError = notify
+export const select = (selected: string | null) => set({ selected })
+export async function save() {
+  clearTimeout(timer)
+  const project = state().history.project
+  set({ status: 'Saving' })
+  try {
+    await saveProject(project)
+    if (project === state().history.project) set({ status: 'Saved' })
+    return true
+  } catch {
+    if (project === state().history.project)
+      set({
+        status: 'Save failed',
+        notice: 'Local storage failed. Download project JSON and keep your original files.',
+      })
+    return false
+  }
+}
+function commit(next: History, selected = state().selected, jump?: number) {
+  if (next === state().history) return
+  const timeline = compile(next.project)
+  const focus = timeline.spans.find((s) => s.clip.id === selected)
+  set({ history: next, timeline, selected: focus?.clip.id ?? null, status: 'Unsaved' })
+  player.load(next.project)
+  if (jump !== undefined) player.seek(jump)
+  clearTimeout(timer)
+  timer = window.setTimeout(save, 450)
+}
+export function change(command: Edit) {
+  try {
+    commit(edit(state().history, command))
+  } catch (error) {
+    notify(explain(error))
+  }
+}
+export const undo = (redo = false) => commit(travel(state().history, redo))
+const spanOf = (id: string | null, t = state().timeline) => t.spans.find((s) => s.clip.id === id)
+export const selectedSpan = () => spanOf(state().selected)
+export type Target = { trackId?: string; at?: number }
+/** Adds to the target track, else the selected clip's track, else the first unlocked track. */
+export function addClip(asset: Asset, target: Target = {}) {
+  const s = state()
+  const near = selectedSpan()
+  const fallback = near && !s.timeline.lanes[near.trackIndex]!.track.locked ? near.trackId : undefined
+  let id = ''
+  try {
+    const next = edit(s.history, (p) => {
+      id = append(p, asset.id, target.trackId ?? fallback, target.at)
+    })
+    const span = spanOf(id, compile(next.project))!
+    commit(next, id, span.start)
+    return span.end
+  } catch (error) {
+    notify(explain(error))
+  }
+}
+/** The clip a split acts on: the selection, else the topmost visible clip at the playhead. */
+export function splitTarget(t: number) {
+  const { timeline } = state()
+  const span = selectedSpan() ?? timeline.evaluate(t)
+  if (!span || t <= span.start || t >= span.end || timeline.lanes[span.trackIndex]!.track.locked) return
+  return span
+}
+export function cut() {
+  const t = player.snapshot().time
+  const span = splitTarget(t)
+  if (!span) return
+  let id: string | undefined
+  try {
+    const next = edit(state().history, (p) => {
+      id = split(p, span.clip.id, t - span.start)
+    })
+    commit(next, id)
+  } catch (error) {
+    notify(explain(error))
+  }
+}
+export function erase(lift = false) {
+  const span = selectedSpan()
+  if (!span) return
+  const next = edit(state().history, (p) => remove(p, span.clip.id, lift))
+  const clips = next.project.sequence.tracks[span.trackIndex]!.clips
+  commit(next, lift ? null : (clips[Math.min(span.index, clips.length - 1)]?.id ?? null), span.start)
+}
+export function move(to: number) {
+  const span = selectedSpan()
+  if (!span) return
+  const next = edit(state().history, (p) => reorder(p, span.clip.id, to))
+  commit(next, span.clip.id, spanOf(span.clip.id, compile(next.project))?.start)
+}
+/** Commits a finished drag as one undo step. */
+export function moveClip(id: string, trackId: string, startUs: number) {
+  try {
+    commit(
+      edit(state().history, (p) => relocate(p, id, trackId, startUs)),
+      id,
+    )
+  } catch (error) {
+    notify(explain(error))
+  }
+}
+export function duplicate() {
+  const span = selectedSpan()
+  if (!span) return
+  let id: string | undefined
+  try {
+    const next = edit(state().history, (p) => {
+      id = duplicateClip(p, span.clip.id)
+    })
+    commit(next, id, span.end)
+  } catch (error) {
+    notify(explain(error))
+  }
+}
+export function trimEdge(edge: 'inUs' | 'outUs', us: number) {
+  const span = selectedSpan()
+  if (!span) return
+  try {
+    const next = edit(state().history, (p) => trim(p, span.clip.id, edge, us))
+    const end = spanOf(span.clip.id, compile(next.project))!.end
+    commit(
+      next,
+      span.clip.id,
+      edge === 'inUs' ? span.start : Math.max(span.start, end - frameUs(1, next.project.canvas.fps)),
+    )
+  } catch (error) {
+    notify(explain(error))
+  }
+}
+/** Mutes or unmutes every track. */
+export function muteAll(muted: boolean) {
+  change((p) => {
+    for (const track of p.sequence.tracks) track.muted = muted
+  })
+}
+export async function switchProject(project: Project, restoring = false) {
+  if (!restoring && state().busy) return
+  set({ busy: 'Opening project…', notice: '' })
+  player.pause()
+  clearTimeout(timer)
+  try {
+    if (!restoring && state().status !== 'New' && !(await save())) return
+    const p = readProject(project)
+    await restoreMedia(p.assets)
+    const missing = p.assets.some((a) => !media(a))
+    set({
+      history: history(p),
+      timeline: compile(p),
+      selected: null,
+      status: restoring ? 'Saved' : 'Unsaved',
+      volatile: false,
+    })
+    player.load(p)
+    player.seek(0)
+    if (missing) notify('Some media is missing. Relink original files from the media library.')
+    if (!restoring) await save()
+  } catch (error) {
+    notify(explain(error))
+  } finally {
+    set({ busy: '' })
+  }
+}
+export async function boot() {
+  try {
+    const p = await lastProject()
+    if (p) await switchProject(p, true)
+    else player.load(state().history.project)
+  } catch {
+    notify('Could not restore a saved project. Keep a JSON backup and your source files.')
+  } finally {
+    set({ busy: '' })
+  }
+}
+export async function importProject(file: File) {
+  try {
+    if (file.size > 12 * 1024 * 1024) throw Error('Project exceeds the 12 MB metadata limit.')
+    const p = readProject(JSON.parse(await file.text()))
+    await switchProject({ ...p, id: uid(), created: Date.now(), modified: Date.now() })
+  } catch {
+    notify('Cannot open this project. Check its version, source references and edit ranges.')
+  }
+}
+export async function importFiles(files: File[], target?: Target, original?: Asset) {
+  if (state().busy) return
+  player.pause()
+  set({ busy: 'Reading video…', notice: '' })
+  const errors: string[] = []
+  let at = target?.at
+  // Several dropped files follow each other from the drop position.
+  const place = (asset: Asset) => {
+    if (!target) return
+    const end = addClip(asset, { trackId: target.trackId, at })
+    if (at !== undefined) at = end
+  }
+  for (const file of files) {
+    try {
+      set({ busy: 'Importing ' + file.name })
+      const assets = state().history.project.assets
+      const match = assets.find(
+        (a) => a.name === file.name && a.size === file.size && a.modified === file.lastModified,
+      )
+      if (!original && match && media(match)) {
+        if (target) place(match)
+        else errors.push(file.name + ' is already in the library.')
+        continue
+      }
+      const replace = original ?? match
+      const { asset, persisted } = await ingest(file, replace)
+      const next = edit(state().history, (p) => {
+        if (replace) p.assets[p.assets.findIndex((a) => a.id === replace.id)] = asset
+        else p.assets.push(asset)
+      })
+      commit(next)
+      if (!persisted) set({ volatile: true })
+      place(asset)
+    } catch (error) {
+      errors.push(file.name + ' · ' + explain(error))
+    }
+  }
+  set({ busy: '', notice: errors.join(' · ') })
+}
+window.addEventListener('pagehide', () => {
+  if (state().status === 'Unsaved') void save()
+})
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden && state().status === 'Unsaved') void save()
+})

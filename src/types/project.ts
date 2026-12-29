@@ -1,0 +1,208 @@
+import { z } from 'zod'
+
+const id = z.uuid()
+const time = z.int().min(0).max(86_400_000_000)
+const label = z.string().trim().min(1).max(255)
+const assetSchema = z.strictObject({
+  id,
+  name: label,
+  mime: z.string().max(128),
+  size: z.int().positive(),
+  modified: z.int().nonnegative(),
+  width: z.int().positive().max(16384),
+  height: z.int().positive().max(16384),
+  duration: time.positive(),
+  firstUs: z.int(),
+  fps: z.number().nonnegative().max(1000),
+  codec: label,
+  audio: z
+    .strictObject({ codec: label, channels: z.int().min(1).max(2), rate: z.int().positive().max(192000) })
+    .nullable(),
+  storageId: id,
+})
+// Offsets and crops are fractions of the canvas and source, so they survive a change of resolution.
+const fraction = z.number().min(0).max(1)
+const visualSchema = z
+  .strictObject({
+    fit: z.enum(['fit', 'fill']),
+    x: z.number().min(-10).max(10),
+    y: z.number().min(-10).max(10),
+    scale: z.number().min(0.01).max(20),
+    rotation: z.number().min(-3600).max(3600),
+    anchorX: fraction,
+    anchorY: fraction,
+    opacity: fraction,
+    crop: z.strictObject({ left: fraction, top: fraction, right: fraction, bottom: fraction }),
+  })
+  .refine((v) => v.crop.left + v.crop.right < 1 && v.crop.top + v.crop.bottom < 1, 'Crop hides the picture')
+const clipSchema = z.strictObject({
+  id,
+  assetId: id,
+  startUs: time,
+  inUs: time,
+  outUs: time,
+  visual: visualSchema,
+})
+const trackSchema = z.strictObject({
+  id,
+  type: z.literal('video'),
+  name: label,
+  visible: z.boolean(),
+  locked: z.boolean(),
+  muted: z.boolean(),
+  solo: z.boolean(),
+  gain: z.number().min(0).max(2),
+  clips: z.array(clipSchema),
+})
+export const maxTracks = 8
+const maxTime = 86_400_000_000
+const header = {
+  id,
+  name: label,
+  created: z.int().nonnegative(),
+  modified: z.int().nonnegative(),
+  canvas: z.strictObject({
+    width: z.int().min(2).max(3840).multipleOf(2),
+    height: z.int().min(2).max(3840).multipleOf(2),
+    fps: z.int().min(1).max(60),
+    background: z.literal('#000000'),
+  }),
+  assets: z.array(assetSchema).max(2000),
+}
+const schema = z
+  .strictObject({
+    schemaVersion: z.literal(2),
+    ...header,
+    sequence: z.strictObject({
+      id,
+      name: label,
+      // Ordered from the bottom layer to the top layer.
+      tracks: z.array(trackSchema).min(1).max(maxTracks),
+    }),
+  })
+  .superRefine((p, ctx) => {
+    const fail = (message: string) => ctx.addIssue({ code: 'custom', message })
+    const assets = new Map(p.assets.map((a) => [a.id, a]))
+    const { tracks } = p.sequence
+    const clips = tracks.flatMap((t) => t.clips)
+    if (
+      assets.size !== p.assets.length ||
+      new Set(clips.map((c) => c.id)).size !== clips.length ||
+      new Set(tracks.map((t) => t.id)).size !== tracks.length
+    )
+      fail('Duplicate asset, track or clip ID')
+    if (clips.length > 20000) fail('Too many clips')
+    for (const track of tracks) {
+      let end = 0
+      for (const c of track.clips) {
+        const asset = assets.get(c.assetId)
+        if (!asset || c.inUs >= c.outUs || c.outUs > asset.duration) fail('Invalid clip source range')
+        if (c.startUs < end) fail('Clips on one track must be ordered and cannot overlap')
+        end = c.startUs + c.outUs - c.inUs
+      }
+      if (end > maxTime) fail('Maximum sequence length is 24 hours')
+    }
+  })
+export type Project = z.infer<typeof schema>
+export type Clip = z.infer<typeof clipSchema>
+export type Track = z.infer<typeof trackSchema>
+export type Visual = z.infer<typeof visualSchema>
+export type Asset = z.infer<typeof assetSchema>
+
+export const newVisual = (): Visual => ({
+  fit: 'fit',
+  x: 0,
+  y: 0,
+  scale: 1,
+  rotation: 0,
+  anchorX: 0.5,
+  anchorY: 0.5,
+  opacity: 1,
+  crop: { left: 0, top: 0, right: 0, bottom: 0 },
+})
+export const newTrack = (name: string): Track => ({
+  id: uid(),
+  type: 'video',
+  name,
+  visible: true,
+  locked: false,
+  muted: false,
+  solo: false,
+  gain: 1,
+  clips: [],
+})
+
+// Schema 1 had one gapless track. Clip positions were the sum of preceding durations.
+const schema1 = z.strictObject({
+  schemaVersion: z.literal(1),
+  ...header,
+  sequence: z.strictObject({
+    id,
+    name: label,
+    track: z.strictObject({
+      id,
+      type: z.literal('video'),
+      name: label,
+      muted: z.boolean(),
+      clips: z.array(z.strictObject({ id, assetId: id, inUs: time, outUs: time })).max(20000),
+    }),
+  }),
+})
+function upgrade1(value: unknown) {
+  const old = schema1.parse(value)
+  const { track, ...sequence } = old.sequence
+  let startUs = 0
+  const clips = track.clips.map((c) => {
+    const clip = { ...c, startUs, visual: newVisual() }
+    startUs += c.outUs - c.inUs
+    return clip
+  })
+  return {
+    ...old,
+    schemaVersion: 2,
+    sequence: { ...sequence, tracks: [{ ...newTrack(track.name), id: track.id, muted: track.muted, clips }] },
+  }
+}
+// Schema 0 was the pre-release format without a track mute flag.
+function upgrade0(value: unknown) {
+  const old = z
+    .object({ sequence: z.object({ track: z.looseObject({}) }).loose() })
+    .loose()
+    .parse(value)
+  return {
+    ...old,
+    schemaVersion: 1,
+    sequence: {
+      ...old.sequence,
+      track: { ...old.sequence.track, muted: old.sequence.track.muted ?? false },
+    },
+  }
+}
+export const schemaVersion = 2
+export const versionOf = (value: unknown) => z.object({ schemaVersion: z.int() }).parse(value).schemaVersion
+export function readProject(value: unknown): Project {
+  const version = versionOf(value)
+  if (version < 0 || version > schemaVersion) throw Error('This project requires a different editor version.')
+  let current = value
+  if (version < 1) current = upgrade0(current)
+  if (version < 2) current = upgrade1(current)
+  return schema.parse(current)
+}
+export const uid = () => crypto.randomUUID()
+export function newProject(name = 'Untitled project'): Project {
+  const now = Date.now()
+  return {
+    id: uid(),
+    schemaVersion,
+    name,
+    created: now,
+    modified: now,
+    canvas: { width: 1920, height: 1080, background: '#000000', fps: 30 },
+    assets: [],
+    sequence: {
+      id: uid(),
+      name: 'Sequence 01',
+      tracks: [newTrack('Video 1')],
+    },
+  }
+}

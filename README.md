@@ -1,0 +1,55 @@
+# FrameForge
+
+A local-first browser editor with layered video tracks. Use desktop Chrome. No account, uploads, backend or application installation is needed.
+
+## Edit a video
+
+1. Open **FrameForge.html** in the parent folder with Chrome. The deployed website works the same way.
+2. Drop a video directly on **Video 1**, or click **Import** and then click its thumbnail. Multiple clips play in sequence. The first clip sets the dimensions, capped at 1920 pixels on the long edge. The frame rate is rounded to a whole number up to 60.
+3. Press **Space** to preview. Seek on the ruler, or step with the arrow keys. Drag a clip edge to trim. For a precise trim, select a clip and enter source seconds in the inspector.
+4. Place the playhead inside the selected clip and press **S** to split. **Backspace** or **Delete** closes the gap. The toolbar also duplicates and reorders clips. **Cmd/Ctrl Z** undoes edits, and **Cmd/Ctrl Shift Z** redoes them.
+5. Click **Export**, select a supported format, name and bitrate, then **Start export**. After validation, click **Download video**. The preview speed has no effect on export. Track mute, solo, gain and visibility also apply to the export.
+
+### Layers
+
+Click **+** above the track names to add a video track. Higher tracks cover lower ones. Drag a clip to move it in time or to another track. It snaps to clip edges and the playhead. Hold **Alt** to place it freely. A clip never overwrites another clip on its track and lands in the nearest free space. For picture-in-picture, put a clip on Video 2 and set **Scale** and **Position** in the inspector.
+
+Each track has buttons to hide, mute, solo and lock it. Set track gain in the inspector with no clip selected. **Shift+Delete** removes a clip and leaves a gap. Gaps are black and silent.
+
+The keyboard icon lists shortcuts and browser API availability. The two panel buttons hide or reveal the side panels. Drag the horizontal divider to resize the timeline.
+
+## Save and restore
+
+The editor autosaves metadata after changes. **Cmd/Ctrl S** saves immediately. The folder button opens saved projects or imports a project JSON file. The file-download icon exports metadata and edit decisions. Keep the original videos with the JSON backup. Reconnect unavailable media by clicking the missing asset in the library.
+
+Projects from the first version open normally and convert on their first save. An older copy of the editor cannot open a converted project.
+
+Local copies live in browser storage, which can be cleared or evicted. A different browser profile, the local HTML file and a hosted URL can have different storage. When moving between them, use a JSON backup and the original media. Avoid simultaneous edits to the same project in two tabs. To delete a local project, switch to a different project and use the trash button in Open project. Confirm the project and unused media deletion. Clearing browser site data removes all local projects for that site.
+
+## Development
+
+Use Node 22.16+ on the 22.x line, Node 24 LTS or Node 26+. A fresh checkout needs npm registry access.
+
+```sh
+npm ci
+npm run dev
+```
+
+Run commands from this directory. The static site build is **npm run build:web**. Serve **dist/** over HTTPS or localhost. **npm run build** also creates a portable HTML file in the parent directory. The latter intentionally inlines its worker and styles. Vite warns about the size of that single bundle. The hosted build loads media code on demand.
+
+| Command | Checks |
+| --- | --- |
+| `npm run typecheck` | Strict TypeScript |
+| `npm run lint` | Oxlint |
+| `npm test` | Timeline, tracks, migration, history, mixer and layout unit tests |
+| `npm run test:e2e` | Four Playwright suites in installed Chrome (single track, layers, migration, gaps) with independently decoded exports. Run a full build first |
+| `npm run test:browser-page` | Generate an isolated test page in .test-results after a full build |
+| `npm run test:outputs` | Compare the saved verification files with the programmatically generated source |
+
+The two end-to-end paths and file checks use FFmpeg and FFprobe on the developer machine for generating and inspecting the test footage. Editor users do not need these tools. For the isolated check, open **.test-results/workflow.html** in Chrome. The page downloads its own generated MP4. Append **?webm** to validate both encoders and download the VP9 output. The test page uses its own browser database. Never use the test page for personal projects.
+
+## Hosting and configuration
+
+The optional build variable **VITE_APP_NAME** sets the visible brand and document title. No other variables or secrets are required. Vite variables are public. The Vercel configuration sets security headers, worker access, isolated origins, WebAssembly MIME type and cache policy for hashed assets. There is one route at the site root. Publish only **dist/**. Deployment has not been tested on a remote host.
+
+Runtime notices and source links are in [third-party notices](public/third-party-notices.txt). Review redistribution and codec licensing before commercial distribution. See [architecture](ARCHITECTURE.md), [verification](docs/verification/README.md) and [progress](PROGRESS.md) for tradeoffs, test boundaries and next steps.

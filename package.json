@@ -1,0 +1,43 @@
+{
+  "name": "frameforge",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "engines": {
+    "node": "^22.16.0 || ^24 || >=26"
+  },
+  "scripts": {
+    "dev": "vite",
+    "typecheck": "tsc --noEmit",
+    "lint": "oxlint --deny-warnings src e2e scripts vite.config.ts",
+    "test": "vitest run src/tests",
+    "build": "npm run build:web && vite build --mode standalone && node scripts/standalone.mjs",
+    "preview": "vite preview",
+    "test:e2e": "node e2e/all.mjs",
+    "test:browser-page": "node e2e/browser-check.mjs",
+    "build:web": "npm run typecheck && node scripts/notices.mjs && vite build",
+    "test:outputs": "node e2e/fixture.mjs && node e2e/inspect.mjs docs/verification/trimmed.mp4 && node e2e/inspect.mjs docs/verification/trimmed.webm"
+  },
+  "dependencies": {
+    "immer": "11.2.26",
+    "lucide-react": "0.577.0",
+    "mediabunny": "1.66.8",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "zod": "4.6.7",
+    "zustand": "5.0.12"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "4.3.5",
+    "@types/node": "26.6.12",
+    "@types/react": "19.3.4",
+    "@types/react-dom": "19.3.0",
+    "@vitejs/plugin-react": "6.3.1",
+    "oxlint": "1.99.0",
+    "playwright": "1.62.1",
+    "tailwindcss": "4.3.5",
+    "typescript": "7.1.2",
+    "vite": "8.4.5",
+    "vitest": "5.1.2"
+  }
+}

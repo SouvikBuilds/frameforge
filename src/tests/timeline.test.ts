@@ -1,0 +1,134 @@
+import { describe, it, expect } from 'vitest'
+import { newProject, readProject, uid } from '../types/project'
+import {
+  append,
+  compile,
+  frameAt,
+  frameUs,
+  sampleTime,
+  remove,
+  reorder,
+  split,
+  timecode,
+  trim,
+  US,
+} from '../engine/timeline'
+import { edit, history, travel } from '../engine/history'
+function fixture() {
+  const p = newProject(),
+    id = uid()
+  p.assets.push({
+    id,
+    storageId: uid(),
+    name: 'fixture.mp4',
+    mime: 'video/mp4',
+    width: 640,
+    height: 360,
+    duration: 5 * US,
+    firstUs: 0,
+    fps: 30,
+    size: 1234,
+    modified: 20,
+    codec: 'avc',
+    audio: null,
+  })
+  const clip = append(p, id)
+  return { p, clip }
+}
+function legacyTrack(p: ReturnType<typeof newProject>) {
+  const { id, name, type, clips } = p.sequence.tracks[0]!
+  return {
+    id,
+    name,
+    type,
+    clips: clips.map(({ id, assetId, inUs, outUs }) => ({ id, assetId, inUs, outUs })),
+  }
+}
+describe('timeline', () => {
+  it('converts absolute frames with no accumulated drift', () => {
+    expect(frameUs(108000, 30)).toBe(3600 * US)
+    for (const fps of [24, 25, 30, 60])
+      for (const n of [0, 1, 70, 120193, 999999]) expect(frameAt(frameUs(n, fps), fps)).toBe(n)
+    expect(timecode(US * 61 + frameUs(7, 30), 30)).toBe('00:01:01:07')
+  })
+  it('samples on the correct side of fractional source timestamps', () => {
+    for (const fps of [24, 30, 60])
+      for (let i = 0; i < 100; i++) {
+        const source = sampleTime(frameUs(i, fps), 10 * US, 0)
+        expect(Math.floor(source * fps)).toBe(i)
+      }
+    expect(sampleTime(999999, US, 0)).toBeLessThan(1)
+  })
+  it('uses half-open intervals and trims the correct underlying frames', () => {
+    const { p, clip } = fixture()
+    trim(p, clip, 'inUs', US)
+    trim(p, clip, 'outUs', US * 4)
+    const right = split(p, clip, US)!
+    const t = compile(p)
+    expect(t.total).toBe(3 * US)
+    expect(t.evaluate(US - 1)?.sourceUs).toBe(2 * US - 1)
+    expect(t.evaluate(US)?.clip.id).toBe(right)
+    expect(t.evaluate(US)?.sourceUs).toBe(US * 2)
+    expect(t.evaluate(3 * US)).toBeNull()
+    expect(t.evaluate(-1)).toBeNull()
+  })
+  it('clamps invalid trims and disallows empty splits', () => {
+    const { p, clip } = fixture()
+    trim(p, clip, 'inUs', -1)
+    trim(p, clip, 'outUs', 8 * US)
+    expect(split(p, clip, 0)).toBeUndefined()
+    expect(split(p, clip, 5 * US)).toBeUndefined()
+    trim(p, clip, 'inUs', 10 * US)
+    expect(compile(p).total).toBe(frameUs(1, 30))
+  })
+  it('reorders segments and ripples on deletion', () => {
+    const { p, clip } = fixture()
+    const b = split(p, clip, 2 * US)!
+    reorder(p, b, 0)
+    expect(compile(p).evaluate(0)?.sourceUs).toBe(2 * US)
+    remove(p, b)
+    expect(compile(p).total).toBe(2 * US)
+    expect(compile(p).evaluate(0)?.sourceUs).toBe(0)
+  })
+})
+describe('project', () => {
+  it('serializes without binaries and migrates version 0', () => {
+    const { p } = fixture()
+    expect(readProject(JSON.parse(JSON.stringify(p)))).toEqual(p)
+    expect(
+      readProject({
+        ...p,
+        schemaVersion: 0,
+        sequence: { id: p.sequence.id, name: p.sequence.name, track: legacyTrack(p) },
+      }),
+    ).toEqual(p)
+  })
+  it('rejects unknown versions, fields, references and illegal ranges', () => {
+    const { p } = fixture()
+    expect(() => readProject({ ...p, schemaVersion: 3 })).toThrow()
+    expect(() => readProject({ ...p, url: 'bad' })).toThrow()
+    expect(() => readProject({ ...p, assets: [] })).toThrow()
+    p.sequence.tracks[0]!.clips[0]!.outUs = 5 * US + 1
+    expect(() => readProject(p)).toThrow()
+  })
+  it('groups commands, bounds history and discards redo on a new edit', () => {
+    const { p, clip } = fixture()
+    let h = edit(history(p), (d) => {
+      trim(d, clip, 'inUs', US)
+      split(d, clip, US)
+    })
+    const back = travel(h)
+    expect(back.project.sequence).toEqual(p.sequence)
+    expect(travel(back, true).project.sequence).toEqual(h.project.sequence)
+    expect(
+      edit(back, (d) => {
+        d.name = 'B'
+      }).future,
+    ).toHaveLength(0)
+    for (let i = 0; i < 100; i++)
+      h = edit(h, (d) => {
+        d.name = String(i)
+      })
+    expect(h.past).toHaveLength(80)
+  })
+})

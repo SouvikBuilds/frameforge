@@ -1,0 +1,93 @@
+import { describe, it, expect } from 'vitest'
+import v1 from './fixtures/project-v1.json'
+import { newVisual, readProject } from '../types/project'
+import { compile, frameUs, sampleTime } from '../engine/timeline'
+import { sampleAt } from '../engine/audio/render'
+
+type V1 = typeof v1
+// The Phase 1 rules, restated without the current engine: a gapless track of half-open spans.
+function phase1(p: V1) {
+  let total = 0
+  const spans = p.sequence.track.clips.map((clip) => {
+    const start = total
+    total += clip.outUs - clip.inUs
+    return { clip, start, end: total }
+  })
+  return { spans, total }
+}
+const copy = () => structuredClone(v1)
+
+describe('schema 1 migration', () => {
+  it('keeps identity, references, canvas, mute state and derived placement', () => {
+    const source = copy(),
+      p = readProject(source)
+    expect(source).toEqual(v1)
+    const { sequence, schemaVersion, ...rest } = p
+    const { sequence: before, schemaVersion: _, ...expected } = v1
+    expect(schemaVersion).toBe(2)
+    expect(rest).toEqual(expected)
+    expect({ id: sequence.id, name: sequence.name }).toEqual({ id: before.id, name: before.name })
+    expect(sequence.tracks).toHaveLength(1)
+    const { clips, ...track } = sequence.tracks[0]!
+    expect(track).toEqual({
+      id: before.track.id,
+      type: 'video',
+      name: 'Video 1',
+      muted: true,
+      visible: true,
+      locked: false,
+      solo: false,
+      gain: 1,
+    })
+    expect(clips).toEqual(
+      phase1(v1).spans.map(({ clip, start }) => ({ ...clip, startUs: start, visual: newVisual() })),
+    )
+    expect(readProject(JSON.parse(JSON.stringify(p)))).toEqual(p)
+  })
+  it('selects the same source frame for every output frame, including the last one before each cut', () => {
+    const old = phase1(v1),
+      t = compile(readProject(copy())),
+      { fps } = v1.canvas
+    expect(t.total).toBe(old.total)
+    const times = old.spans.flatMap((s) => [s.start, s.end - 1])
+    for (let i = 0; frameUs(i, fps) < old.total; i++) times.push(frameUs(i, fps))
+    for (const time of times) {
+      const span = old.spans.find((s) => time >= s.start && time < s.end)!
+      const asset = v1.assets.find((a) => a.id === span.clip.assetId)!
+      const at = t.evaluate(time)!
+      expect(at.clip.id).toBe(span.clip.id)
+      expect(sampleTime(at.sourceUs, at.clip.outUs, at.asset.firstUs)).toBe(
+        sampleTime(span.clip.inUs + time - span.start, span.clip.outUs, asset.firstUs),
+      )
+    }
+    expect(t.evaluate(old.total)).toBeNull()
+  })
+  it('keeps audio boundaries and the muted track silent', () => {
+    const old = phase1(v1),
+      t = compile(readProject(copy()))
+    expect(t.lanes[0]!.spans.map((s) => [sampleAt(s.start), sampleAt(s.end)])).toEqual(
+      old.spans.map((s) => [sampleAt(s.start), sampleAt(s.end)]),
+    )
+    expect(t.sound).toBe(false)
+    const audible = copy()
+    audible.sequence.track.muted = false
+    expect(compile(readProject(audible)).sound).toBe(true)
+  })
+  it('chains from version 0', () => {
+    const { muted: _, ...track } = v1.sequence.track
+    const p = readProject({ ...v1, schemaVersion: 0, sequence: { ...v1.sequence, track } })
+    expect(p.schemaVersion).toBe(2)
+    expect(p.sequence.tracks[0]!.muted).toBe(false)
+  })
+  it('rejects damaged references, extra fields and unsupported versions', () => {
+    const lost = copy()
+    lost.assets.splice(1, 1)
+    expect(() => readProject(lost)).toThrow()
+    const range = copy()
+    range.sequence.track.clips[4]!.outUs = 7340001
+    expect(() => readProject(range)).toThrow()
+    expect(() => readProject({ ...v1, extra: 1 })).toThrow()
+    expect(() => readProject({ ...v1, schemaVersion: 3 })).toThrow('different editor version')
+    expect(() => readProject({ ...v1, schemaVersion: -1 })).toThrow('different editor version')
+  })
+})
