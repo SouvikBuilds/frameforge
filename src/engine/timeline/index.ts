@@ -36,6 +36,21 @@ import { newLook } from '../../config/effects'
 
 export const US = 1_000_000
 export const frameUs = (frame: number, fps: number) => Math.round((frame * US) / fps)
+/** Absolute source position. Frame offsets start at zero and use the source's nominal rate. */
+export function parseSourceTime(text: string, fps: number): number | null {
+  const value = text.trim()
+  const frames = /^(\d+)\s*f$/i.exec(value)
+  if (frames) {
+    const count = Number(frames[1])
+    if (!Number.isSafeInteger(count) || !Number.isFinite(fps) || fps <= 0) return null
+    const us = frameUs(count, fps)
+    return Number.isSafeInteger(us) ? us : null
+  }
+  const seconds = /^((?:\d+(?:[.,]\d*)?|[.,]\d+)(?:e[+-]?\d+)?)\s*s?$/i.exec(value)
+  if (!seconds) return null
+  const us = Math.round(Number(seconds[1]!.replace(',', '.')) * US)
+  return Number.isSafeInteger(us) ? us : null
+}
 /** Rounding can add up to this much along a row of clips. It is far less than a frame. */
 const drift = 20
 /** Frames in a video of this length. A length that is over by rounding only does not get another frame. */

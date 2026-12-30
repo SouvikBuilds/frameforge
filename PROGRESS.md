@@ -362,6 +362,12 @@ New folder. No existing project was changed. The plan and module boundaries are 
 * Files up to 5 MB can use UTF-8 or BOM-marked UTF-16. Styling and placement metadata are omitted. Visible titles are burned into the picture. The project limits of eight title tracks, 20,000 clips and 24 hours still apply.
 * Added `e2e/subtitles.mjs`. The full Playwright run could not start Chrome or bind localhost in this sandbox. Rerun `npm run test:e2e` with those capabilities.
 
+## Source trim units
+
+* In and Out accept absolute frame offsets like `13f` from source start. Plain seconds and `0.5s` work too. Enter or blur applies the edit, Escape restores the value. Invalid input leaves the edit untouched.
+* Frame offsets use the source's nominal rate, independently of the timeline rate and playback speed. For variable frame rate media the result is an estimate because the conversion uses a single rate. Use seconds if the source rate is unknown.
+* Typecheck, lint, 162 unit tests, both builds and 20 Chrome suites passed. In a separate offline check with a 224-frame 24 fps source, `13f` and `0.541667` produced 211 identical decoded frames. The cut at source frame 112 moved to output frame 99 at 24 fps and 124 at 30 fps (zero-based).
+
 ### Next milestone
 
 The user deploys on Vercel. Afterwards check quotes, subtitles and an export on the live address. Phase 8 cloud work needs an explicit request.
