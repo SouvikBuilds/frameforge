@@ -6,6 +6,7 @@ import {
   frameAt,
   frameCount,
   frameUs,
+  parseSourceTime,
   sampleTime,
   remove,
   reorder,
@@ -46,6 +47,49 @@ function legacyTrack(p: ReturnType<typeof newProject>) {
     clips: clips.map(({ id, assetId, inUs, outUs }) => ({ id, assetId, inUs, outUs })),
   }
 }
+describe('source trim input', () => {
+  it('keeps plain seconds and accepts optional units and decimal commas', () => {
+    for (const text of ['0.5', '.5s', ' 0,5 S ', '5e-1']) expect(parseSourceTime(text, 0)).toBe(500000)
+    expect(parseSourceTime('0.541667', 24)).toBe(541667)
+  })
+  it('rounds absolute source offsets once, including fractional rates', () => {
+    expect(parseSourceTime('0f', 24)).toBe(0)
+    expect(parseSourceTime(' 13 F ', 24)).toBe(541667)
+    expect(parseSourceTime('13f', 30)).toBe(433333)
+    expect(parseSourceTime('30000f', 30000 / 1001)).toBe(1001 * US)
+  })
+  it('rejects malformed offsets, unsafe times and missing frame rates', () => {
+    for (const text of [
+      '',
+      ' ',
+      '-1',
+      '-1f',
+      '1.5f',
+      '13ff',
+      '1s2f',
+      '0x10',
+      'NaN',
+      '1e99',
+      '9'.repeat(30) + 'f',
+    ])
+      expect(parseSourceTime(text, 24)).toBeNull()
+    for (const fps of [0, -1, NaN, Infinity]) expect(parseSourceTime('13f', fps)).toBeNull()
+  })
+  it('respects the source rate and the exclusive Out edge in a 30 fps project', () => {
+    const { p, clip } = fixture(24, frameUs(224, 24))
+    p.canvas.fps = 30
+    const source = p.assets[0]!
+    if (source.kind !== 'video') throw Error('Expected a video fixture')
+    const time = parseSourceTime('13f', source.fps)!
+    trim(p, clip, 'inUs', time)
+    expect(compile(p).evaluate(0)?.sourceUs).toBe(541667)
+    expect(frameCount(compile(p).total, 24)).toBe(211)
+    trim(p, clip, 'inUs', 0)
+    trim(p, clip, 'outUs', time)
+    expect(frameCount(compile(p).total, 24)).toBe(13)
+    expect(compile(p).evaluate(time)).toBeNull()
+  })
+})
 describe('timeline', () => {
   it('converts absolute frames with no accumulated drift', () => {
     expect(frameUs(108000, 30)).toBe(3600 * US)

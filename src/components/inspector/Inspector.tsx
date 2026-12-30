@@ -35,7 +35,7 @@ import {
   StyleField,
   VideoTools,
 } from './extras'
-import { change, muteAll, select, trimEdge, useEditor } from '../../stores/editor'
+import { change, muteAll, notify, select, trimEdge, useEditor } from '../../stores/editor'
 import { media } from '../../engine/media/library'
 import {
   clipEnd,
@@ -66,6 +66,7 @@ import {
   moveEdge,
   timecode,
   frameUs,
+  parseSourceTime,
   setTrack,
   styleTrack,
   setVisual,
@@ -249,6 +250,10 @@ function ClipPanel({
 }) {
   const { clip, asset } = span
   const { fps } = canvas
+  const trimHint =
+    asset.fps > 0
+      ? `From source start, enter seconds (0.5s) or frames (13f at ${asset.fps} fps).`
+      : 'Enter seconds (0.5s). This source has no known frame rate.'
   return (
     <>
       <div className="group">
@@ -302,21 +307,24 @@ function ClipPanel({
                   <ChevronLeft />
                 </Button>
                 <input
-                  aria-label={'Source ' + name.toLowerCase() + ' seconds'}
+                  aria-label={'Source ' + name.toLowerCase() + ' seconds or frames'}
+                  aria-describedby="trim-units"
                   id={edge}
                   disabled={locked}
-                  type="number"
-                  min={0}
-                  step="any"
+                  type="text"
+                  spellCheck={false}
                   key={time}
                   defaultValue={+(time / US).toFixed(6)}
                   onKeyDown={(e) => {
-                    if (e.key === 'Enter') e.currentTarget.blur()
+                    if (e.nativeEvent.isComposing) return
+                    if (e.key === 'Escape') e.currentTarget.value = String(time / US)
+                    if (e.key === 'Enter' || e.key === 'Escape') e.currentTarget.blur()
                   }}
                   onBlur={(e) => {
-                    const value = e.target.valueAsNumber
-                    if (Number.isFinite(value) && Math.round(value * US) !== time) trimEdge(edge, value * US)
-                    e.target.value = String(time / US)
+                    const us = parseSourceTime(e.currentTarget.value, asset.fps)
+                    e.currentTarget.value = String(time / US)
+                    if (us === null) notify(trimHint)
+                    else if (us !== time) trimEdge(edge, us)
                   }}
                 />
                 <Button
@@ -330,6 +338,9 @@ function ClipPanel({
             </div>
           )
         })}
+        <p className="hint" id="trim-units">
+          {trimHint}
+        </p>
       </div>
       <PacePanel clip={clip} sound={!!asset.audio} locked={locked} />
       {joined && (

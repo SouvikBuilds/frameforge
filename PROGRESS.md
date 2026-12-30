@@ -372,6 +372,12 @@ New folder. No existing project was changed. The plan and module boundaries are 
 * A separate Chrome check exercised monitor zoom and scaling, swatches, presets, all five video effects, the new transitions, overlapping sounds, undo, reload and MP4 export. FFmpeg decoded all 72 frames of the 480 × 270, 24 fps file. It showed the 75% mirrored layer with Lagoon and Honey, a diagonal wipe at frame 36, and 48 kHz AAC with the whoosh in the expected 1.5–2.3 s window. This export preceded the last handle clipping and player sizing changes.
 * Safari exercised all eight sounds and a corner drag. A restored project had a black initial frame until stepping forward and back. Further Safari work was stopped at the user's request. Desktop Chrome remains the verified target. No deployment performed.
 
+## Source trim units
+
+* In and Out accept absolute frame offsets like `13f` from source start. Plain seconds and `0.5s` work too. Enter or blur applies the edit, Escape restores the value. Invalid input leaves the edit untouched.
+* Frame offsets use the source's nominal rate, independently of the timeline rate and playback speed. For variable frame rate media the result is an estimate because the conversion uses a single rate. Use seconds if the source rate is unknown.
+* Typecheck, lint, 162 unit tests, both builds and 20 Chrome suites passed. In a separate offline check with a 224-frame 24 fps source, `13f` and `0.541667` produced 211 identical decoded frames. The cut at source frame 112 moved to output frame 99 at 24 fps and 124 at 30 fps (zero-based).
+
 ### Next milestone
 
 The user deploys on Vercel. Afterwards check quotes, subtitles and an export on the live address. Phase 8 cloud work needs an explicit request.

@@ -25,7 +25,24 @@ try {
     () => document.querySelector('[data-testid=time] b')?.textContent !== '00:00:00:00',
   )
   await byName('Pause (Space)').click()
+  // Changing the project rate should not change a frame offset in the 24 fps source.
+  const setRate = async (fps) => {
+    await byName('Sequence').click()
+    await page.getByLabel('Frame rate', { exact: true }).selectOption(String(fps))
+    await page.locator('[data-clip]').first().click()
+  }
+  await setRate(30)
   const input = page.getByLabel('Source in seconds')
+  await input.fill('13f')
+  await input.press('Enter')
+  assert.equal(await input.inputValue(), '0.541667')
+  await input.fill('1.5f')
+  await input.blur()
+  assert.equal(await input.inputValue(), '0.541667')
+  await input.fill('0f')
+  await input.press('Escape')
+  assert.equal(await input.inputValue(), '0.541667')
+  await setRate(24)
   await input.fill('0.5')
   await input.press('Enter')
   await page.keyboard.press('Home')
