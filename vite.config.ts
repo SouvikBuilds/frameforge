@@ -32,7 +32,12 @@ export default defineConfig(({ mode }) => {
       // The single file carries its fonts.
       assetsInlineLimit: standalone ? 1_000_000 : undefined,
       outDir: standalone ? '.standalone' : 'dist',
-      rolldownOptions: { output: { codeSplitting: !standalone } },
+      rolldownOptions: {
+        output: {
+          // Preload the importer with the page and cache it separately from editor updates.
+          codeSplitting: standalone ? false : { groups: [{ name: 'input', test: /\/decoder\/input\.ts$/ }] },
+        },
+      },
     },
     server: { host: '127.0.0.1' },
     preview: { host: '127.0.0.1' },

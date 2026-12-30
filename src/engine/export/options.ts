@@ -1,4 +1,5 @@
 import { RATE } from '../audio/rate'
+import { canEncodeAudio, canEncodeVideo, Quality } from '../decoder/input'
 import type { FontFile } from '../../config/fonts'
 import type { Project } from '../../types/project'
 export const formats = [
@@ -24,7 +25,6 @@ export type WorkerResult = Exclude<Result, { file: Blob }> | { file: Blob | Arra
 export const audioBitrate = 160000
 export async function supported(p: Project, sound: boolean, bitrate: number) {
   if (!('VideoEncoder' in window) || !('OffscreenCanvas' in window) || !('Worker' in window)) return []
-  const { canEncodeAudio, canEncodeVideo, Quality } = await import('../decoder/input')
   const { width, height } = p.canvas
   const checks = await Promise.all(
     formats.map(async (format) => {

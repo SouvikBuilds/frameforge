@@ -346,6 +346,14 @@ New folder. No existing project was changed. The plan and module boundaries are 
 
 * Not tested on a real tablet. iPads use Safari's engine, which is not a target. Phones are not supported.
 
+## First import after going offline
+
+* The hosted page now preloads the decoder as a separate module. Audio and video imports use it directly, even on the first visit before a service worker controls the page. This moves about 97 kB of compressed JavaScript to startup. The tool and export workers still start on demand.
+* Added a first-visit check to `e2e/offline.mjs` that blocks service workers and goes offline immediately after page load. The existing offline reload check runs in a separate browser context.
+* In an isolated Chrome page with only startup modules available, the previous build failed to fetch the decoder. The new build imported a generated MP4 and WAV. Typecheck, lint, 142 unit tests and both builds passed.
+* The timeline test covers a 0.5 s head trim at 24 fps. A separate check used the export frame reader to select H.264 keyframes for a test MP4. FFmpeg decoded 212 frames with the cut at frame 100, matching source frames 12 through 223. This checked frame selection without the browser encoder.
+* The sandbox blocked Playwright's Chrome launch and localhost listeners. Rerun `npm run test:e2e` in an environment that supports both.
+
 ### Next milestone
 
 The user deploys on Vercel. Afterwards check quotes, subtitles and an export on the live address. Phase 8 cloud work needs an explicit request.

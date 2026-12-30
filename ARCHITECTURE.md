@@ -55,7 +55,7 @@ Export takes a structured clone of project metadata and referenced File handles.
 
 For estimated outputs over 8 MiB the worker attempts chunked OPFS storage. It uses a 192 MiB capped buffer for short exports and as a fallback where temporary file storage is unavailable. Reopening the muxed file checks stream codecs, canvas dimensions, duration and a decoded frame. Cancelling terminates the dedicated worker. A temporary output stays available until the export dialog is closed, with a grace period after download. An abrupt tab shutdown may leave temporary entries.
 
-The hosted build splits the decoder and export worker into separate local assets. The portable build inlines dependencies and licensing notices. The static host requires no application server and contains no remote models, telemetry or account calls.
+The hosted build preloads the decoder as a separate, statically imported module. The first local import can then run offline even before a service worker controls the page. Export and media tools still start their workers on demand. The portable build inlines dependencies and licensing notices. The static host requires no application server and contains no remote models, telemetry or account calls.
 
 ## Network
 

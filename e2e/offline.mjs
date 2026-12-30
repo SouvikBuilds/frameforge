@@ -3,7 +3,9 @@ import { strict as assert } from 'node:assert'
 import { createReadStream, existsSync, statSync } from 'node:fs'
 import http from 'node:http'
 import { extname } from 'node:path'
+import { fixture, generate } from './fixture.mjs'
 import { launch } from './helpers.mjs'
+generate()
 const types = {
   '.html': 'text/html',
   '.js': 'text/javascript',
@@ -26,6 +28,18 @@ await new Promise((done) => server.listen(0, '127.0.0.1', done))
 const url = 'http://127.0.0.1:' + server.address().port + '/'
 const { browser, page, byName, idle } = await launch()
 try {
+  // A first visit can lose the network before the service worker controls the page.
+  const first = await browser.newPage({ serviceWorkers: 'block' })
+  await first.goto(url)
+  await first.context().setOffline(true)
+  const input = first.getByLabel('Import media files')
+  await input.waitFor({ state: 'attached' })
+  await first.locator('.busy').waitFor({ state: 'hidden' })
+  await input.setInputFiles(fixture)
+  await first.getByRole('button', { name: 'Add to timeline · fixture.mp4' }).click()
+  await first.locator('[data-clip]').waitFor()
+  await first.close()
+
   await page.goto(url)
   await idle()
   await page.evaluate(() => navigator.serviceWorker.ready.then(() => undefined))
@@ -45,7 +59,7 @@ try {
   await idle()
   await byName('Add title at playhead (T)').click()
   assert.equal(await page.locator('.title-clip').count(), 1)
-  console.log(JSON.stringify({ installable: true, offline: true }))
+  console.log(JSON.stringify({ firstImportOffline: true, installable: true, offline: true }))
 } finally {
   await browser.close()
   server.close()

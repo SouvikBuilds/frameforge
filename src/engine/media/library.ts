@@ -1,4 +1,5 @@
 import type { InputAudioTrack } from 'mediabunny'
+import { AudioSampleSink, CanvasSink, openInput } from '../decoder/input'
 import { US } from '../timeline'
 import { uid, type Asset } from '../../types/project'
 import { getMedia, lightKey, removeMedia, saveMedia } from '../../storage/local'
@@ -73,7 +74,6 @@ async function inspectAudio(file: File, track: InputAudioTrack): Promise<{ asset
   if (!Number.isSafeInteger(duration) || duration < 1 || duration > 86400 * US)
     throw Error('Unsupported duration. Use audio up to 24 hours.')
   await checkPlayer(file, 'Try MP3, WAV or M4A.')
-  const { AudioSampleSink } = await import('../decoder/input')
   const perSecond = Math.min(100, 60000 / seconds)
   const peaks = new Uint8Array(Math.max(1, Math.ceil(seconds * perSecond)))
   for await (const sample of new AudioSampleSink(track).samples(first)) {
@@ -150,7 +150,6 @@ export async function inspectFile(file: File): Promise<{ asset: Asset; poster: B
   if (file.type.startsWith('image/')) return inspectImage(file)
   if (!('VideoDecoder' in globalThis))
     throw Error('WebCodecs is unavailable. Use current desktop Chrome on a secure origin.')
-  const { CanvasSink, openInput } = await import('../decoder/input')
   const input = openInput(file)
   try {
     if (!(await input.canRead()))

@@ -4,6 +4,7 @@ import {
   append,
   compile,
   frameAt,
+  frameCount,
   frameUs,
   sampleTime,
   remove,
@@ -14,7 +15,7 @@ import {
   US,
 } from '../engine/timeline'
 import { edit, history, travel } from '../engine/history'
-function fixture() {
+function fixture(fps = 30, duration = 5 * US) {
   const p = newProject(),
     id = uid()
   p.assets.push({
@@ -25,9 +26,9 @@ function fixture() {
     mime: 'video/mp4',
     width: 640,
     height: 360,
-    duration: 5 * US,
+    duration,
     firstUs: 0,
-    fps: 30,
+    fps,
     size: 1234,
     modified: 20,
     codec: 'avc',
@@ -72,6 +73,17 @@ describe('timeline', () => {
     expect(t.evaluate(US)?.sourceUs).toBe(US * 2)
     expect(t.evaluate(3 * US)).toBeNull()
     expect(t.evaluate(-1)).toBeNull()
+  })
+  it('moves the replay cut by 12 frames after trimming half a second at 24 fps', () => {
+    const { p, clip } = fixture(24, frameUs(224, 24))
+    const replay = split(p, clip, frameUs(112, 24))
+    trim(p, clip, 'inUs', US / 2)
+    const timeline = compile(p)
+    expect(frameCount(timeline.total, 24)).toBe(212)
+    expect(timeline.evaluate(frameUs(99, 24))?.clip.id).toBe(clip)
+    const cut = timeline.evaluate(frameUs(100, 24))
+    expect(cut?.clip.id).toBe(replay)
+    expect(cut?.sourceUs).toBe(frameUs(112, 24))
   })
   it('clamps invalid trims and disallows empty splits', () => {
     const { p, clip } = fixture()

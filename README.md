@@ -107,7 +107,7 @@ npm ci
 npm run dev
 ```
 
-Run commands from this directory. The static site build is **npm run build:web**. Serve **dist/** over HTTPS or localhost. **npm run build** also creates a portable HTML file in the parent directory. The latter intentionally inlines its worker and styles. Vite warns about the size of that single bundle. The hosted build loads media code on demand.
+Run commands from this directory. The static site build is **npm run build:web**. Serve **dist/** over HTTPS or localhost. The page preloads the media importer so the first local import works if the connection drops after page load. **npm run build** also creates a portable HTML file in the parent directory. The latter intentionally inlines its worker and styles. Vite warns about the size of that single bundle.
 
 | Command | Checks |
 | --- | --- |
