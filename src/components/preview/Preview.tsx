@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef, useState } from 'react'
 import {
   Monitor,
+  Scaling,
   Maximize,
   Minimize,
   Volume2,
@@ -20,6 +21,7 @@ import { timecode } from '../../engine/timeline'
 import { Button } from '../ui/button'
 import { Mark } from '../ui/mark'
 import { Scopes } from './Scopes'
+import { ScaleBar, TransformHandles } from './Transform'
 export function Preview() {
   const p = useEditor((s) => s.history.project),
     total = useEditor((s) => s.timeline.total)
@@ -28,6 +30,16 @@ export function Preview() {
   const [safe, setSafe] = useState(false),
     [full, setFull] = useState(false),
     [scopes, setScopes] = useState(false)
+  const stage = useRef<HTMLDivElement>(null)
+  const [zoom, setZoom] = useState(0)
+  useLayoutEffect(() => setZoom(0), [p.id])
+  const [resizing, resize] = useState(false)
+  const selected = useEditor((s) => s.timeline.spans.find((span) => span.clip.id === s.selected))
+  const track = selected && p.sequence.tracks[selected.trackIndex]
+  const layer =
+    selected && selected.kind !== 'audio' && track?.type !== 'audio' && track?.visible && !track.locked
+      ? selected
+      : undefined
   const pick = useEditor((s) => s.pick)
   useLayoutEffect(() => {
     const clear = player.attach(canvas.current!)
@@ -39,6 +51,26 @@ export function Preview() {
     }
   }, [])
   const { width, height, fps } = p.canvas
+  useLayoutEffect(() => {
+    const el = stage.current!
+    el.scrollLeft = (el.scrollWidth - el.clientWidth) / 2
+    el.scrollTop = (el.scrollHeight - el.clientHeight) / 2
+  }, [zoom, width, height, full])
+  useLayoutEffect(() => {
+    if (!layer || pick) resize(false)
+  }, [layer, pick])
+  function toggleResize() {
+    if (!layer) return
+    if (!resizing) {
+      player.pause()
+      const { time } = player.snapshot()
+      const lead = layer.kind === 'media' ? layer.lead : 0
+      const tail = layer.kind === 'media' ? layer.tail : 0
+      if (time < layer.start + lead || time >= layer.end - tail)
+        player.seek(Math.floor((layer.start + lead + layer.end - tail) / 2))
+    }
+    resize(!resizing)
+  }
   const muted = p.sequence.tracks.every((t) => t.type === 'title' || t.muted)
   function fullscreen() {
     void (document.fullscreenElement ? document.exitFullscreen() : panel.current!.requestFullscreen()).catch(
@@ -56,6 +88,29 @@ export function Preview() {
           <span className="details">
             {width} × {height} &nbsp;·&nbsp; {fps} fps
           </span>
+          <select
+            aria-label="Monitor zoom"
+            title="Preview only · Scroll to pan"
+            value={zoom}
+            onChange={(e) => setZoom(+e.target.value)}
+          >
+            <option value={0}>Fit</option>
+            {[25, 50, 75, 100, 150, 200, 400].map((n) => (
+              <option value={n} key={n}>
+                {n}%
+              </option>
+            ))}
+          </select>
+          <Button
+            className="resize-layer"
+            title="Resize and move selected layer"
+            disabled={!layer || !!pick}
+            aria-pressed={resizing}
+            onClick={toggleResize}
+          >
+            <Scaling />
+            <span>Resize</span>
+          </Button>
           <Button aria-pressed={scopes} title="Color scopes" onClick={() => setScopes(!scopes)}>
             <ChartNoAxesColumn />
           </Button>
@@ -64,12 +119,15 @@ export function Preview() {
           </Button>
         </div>
       </header>
-      <div className="stage" onDoubleClick={fullscreen}>
+      <div ref={stage} className="stage" onDoubleClick={fullscreen}>
         <div
           className="picture"
-          style={{ aspectRatio: width + '/' + height, width: 'min(100%, ' + (100 * width) / height + 'cqh)' }}
+          style={{
+            aspectRatio: width + '/' + height,
+            width: zoom ? (width * zoom) / 100 : 'min(100%, ' + (100 * width) / height + 'cqh)',
+          }}
         >
-          <canvas ref={canvas} width={width} height={height} aria-label="Sequence preview" />
+          <canvas ref={canvas} aria-label="Sequence preview" />
           {!total && (
             <div className="empty-screen">
               <Mark />
@@ -91,7 +149,7 @@ export function Preview() {
               <span>Click the object to follow</span>
             </button>
           )}
-          {scopes && <Scopes picture={canvas} />}
+          {resizing && layer && !pick && <TransformHandles key={layer.clip.id} span={layer} />}
           {safe && (
             <div className="safe">
               <i />
@@ -99,6 +157,8 @@ export function Preview() {
           )}
         </div>
       </div>
+      {scopes && <Scopes picture={canvas} />}
+      {resizing && layer && !pick && <ScaleBar span={layer} close={() => resize(false)} />}
       <Transport total={total} fps={fps} full={full} fullscreen={fullscreen} muted={muted} />
     </section>
   )

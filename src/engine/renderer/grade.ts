@@ -1,6 +1,13 @@
-import type { Look } from '../../types/project'
+import type { Look, VideoEffect } from '../../types/project'
 import { tableOf, type Table } from './resources'
 
+const effectCodes: Record<VideoEffect['kind'], number> = {
+  pixelate: 1,
+  'split-rgb': 2,
+  grain: 3,
+  mirror: 4,
+  'soft-focus': 5,
+}
 const vertex = `#version 300 es
 out vec2 uv;
 void main() {
@@ -17,8 +24,41 @@ uniform sampler2D picture;
 uniform sampler3D lut;
 uniform float lutSize, lutAmount;
 uniform float brightness, contrast, saturation, warmth, fade, vignette;
+uniform int effect;
+uniform float strength;
+// Scale spatial offsets with the picture, including when the preview uses a light copy.
+vec4 samplePicture() {
+  vec2 size = vec2(textureSize(picture, 0));
+  vec2 unit = min(size.x, size.y) / size;
+  if (effect == 1) {
+    vec2 cell = unit * (0.003 + 0.08 * strength);
+    return texture(picture, (floor(uv / cell) + 0.5) * cell);
+  }
+  vec4 base = texture(picture, uv);
+  if (effect == 2) {
+    vec2 offset = vec2(0.04 * strength * unit.x, 0.0);
+    base.r = texture(picture, uv - offset).r;
+    base.b = texture(picture, uv + offset).b;
+  } else if (effect == 3) {
+    vec2 pos = floor(uv / unit * 720.0);
+    float grain = fract(52.982 * fract(dot(pos, vec2(0.06711, 0.00584)))) - 0.5;
+    base.rgb += vec3(grain * strength * 0.42);
+  } else if (effect == 4) {
+    base = mix(base, texture(picture, vec2(0.5 - abs(uv.x - 0.5), uv.y)), strength);
+  } else if (effect == 5) {
+    vec3 sum = base.rgb * 4.0;
+    vec2 d = unit * strength * 0.012;
+    for (int i = 0; i < 16; i++) {
+      float angle = 2.4 * float(i);
+      vec2 delta = vec2(cos(angle), sin(angle)) * sqrt(float(i+1) / 16.0);
+      sum += texture(picture, uv + d * delta).rgb;
+    }
+    base.rgb = sum / 20.0;
+  }
+  return base;
+}
 void main() {
-  vec4 source = texture(picture, uv);
+  vec4 source = samplePicture();
   vec3 c = source.rgb * exp2(brightness);
   c = (c - 0.5) * (1.0 + contrast) + 0.5;
   c = mix(vec3(dot(c, vec3(0.2126, 0.7152, 0.0722))), c, 1.0 + saturation);
@@ -33,7 +73,10 @@ const names = ['brightness', 'contrast', 'saturation', 'warmth', 'fade', 'vignet
 type Grader = {
   gl: WebGL2RenderingContext
   canvas: OffscreenCanvas
-  uniforms: Record<(typeof names)[number] | 'lutSize' | 'lutAmount', WebGLUniformLocation | null>
+  uniforms: Record<
+    (typeof names)[number] | 'lutSize' | 'lutAmount' | 'effect' | 'strength',
+    WebGLUniformLocation | null
+  >
   table: Table | null
 }
 let grader: Grader | null = null
@@ -73,13 +116,22 @@ function create(): Grader {
     gl.texParameteri(gl.TEXTURE_3D, key, value)
   gl.activeTexture(gl.TEXTURE0)
   const uniforms = Object.fromEntries(
-    [...names, 'lutSize', 'lutAmount'].map((name) => [name, gl.getUniformLocation(program, name)]),
+    [...names, 'lutSize', 'lutAmount', 'effect', 'strength'].map((name) => [
+      name,
+      gl.getUniformLocation(program, name),
+    ]),
   ) as Grader['uniforms']
   return { gl, canvas, uniforms, table: null }
 }
 export const isPlain = (look: Look) => !look.lut && names.every((name) => look[name] === 0)
 /** Returns the adjusted picture on a shared surface. Draw it before the next call. */
-export function grade(image: TexImageSource, width: number, height: number, look: Look) {
+export function grade(
+  image: TexImageSource,
+  width: number,
+  height: number,
+  look: Look,
+  effect: VideoEffect | null = null,
+) {
   // A lost context cannot be used again.
   if (!grader || grader.gl.isContextLost()) grader = create()
   const { gl, canvas, uniforms } = grader
@@ -90,6 +142,8 @@ export function grade(image: TexImageSource, width: number, height: number, look
   }
   gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, image)
   for (const name of names) gl.uniform1f(uniforms[name], look[name])
+  gl.uniform1i(uniforms.effect, effect?.strength ? effectCodes[effect.kind] : 0)
+  gl.uniform1f(uniforms.strength, effect?.strength ?? 0)
   const table = look.lut ? tableOf(look.lut) : undefined
   if (look.lut && !table) throw Error('A color table is missing. Relink it in the media library.')
   if (table && grader.table !== table) {

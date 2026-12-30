@@ -10,6 +10,19 @@ A local-first browser editor with layered video, titles and separate audio track
 4. Place the playhead inside the selected clip and press **S** to split. **Backspace** or **Delete** closes the gap. The toolbar also duplicates and reorders clips. **Cmd/Ctrl Z** undoes edits, and **Cmd/Ctrl Shift Z** redoes them.
 5. Click **Export**, select a supported format, name and bitrate, then **Start export**. After validation, click **Download video**. The preview speed has no effect on export. Track mute, solo, gain and visibility also apply to the export.
 
+### Preview zoom and resizing
+
+Use **Fit** or 25–400% in Preview to inspect the picture. Scroll to pan when zoomed in. This setting stays out of your export.
+
+To edit the output, select a video, title, shape or picture and click **Resize** beside the zoom menu. Drag the layer to move it, drag a corner to resize it, or use the slider. The check mark hides the controls. Each drag takes one undo step. Handles appear while paused outside a transition. The slider also works when the corners are off screen.
+
+### Color, Effects and SFX
+
+* **Color** groups nine palettes into Warm, Cool and Graphic panels. On a video, click a palette and adjust Mix. It maps shadows through highlights onto the five colors and replaces the current color style. On titles and shapes, choose the text, fill, outline or box and click a swatch.
+* **Effects → Video** offers Pixelate, RGB split, Film grain, Mirror and Soft focus with an adjustable amount. Choose one per clip. Combine it with a palette and a preset under **Effects → Filters**. Filter presets change the Inspector sliders and respect existing color points.
+* **Effects → Transitions** offers ten transitions between touching clips on the same track. Pick the cut before or after the selection. New transitions last up to one second and can shorten clips. Adjust the length in the Inspector.
+* **SFX** offers eight offline sounds. Play auditions a sound and **+** inserts it at the playhead. A free, unlocked audio track is used when available. Overlapping sounds can create another track. Use **Media → Import** for your own audio.
+
 ### Layers
 
 Click **+** above the track names to add a video track. Higher tracks cover lower ones. Drag a clip to move it in time or to another track. It snaps to clip edges and the playhead. Hold **Alt** to place it freely. A clip never overwrites another clip on its track and lands in the nearest free space. For picture-in-picture, put a clip on Video 2 and set **Scale** and **Position** in the inspector.

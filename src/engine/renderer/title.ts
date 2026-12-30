@@ -120,11 +120,48 @@ function drawGraphic(ctx: Surface, { kind, width, height, assetId }: Graphic, ti
   ctx.lineJoin = 'round'
   ctx.stroke()
 }
+// Shared text metrics and transform for the on-monitor controls and the compositor.
+export function titleLayout(
+  ctx: Surface,
+  state: TitleState,
+  w: number,
+  h: number,
+  animation = animate(state.title, state.localUs, state.durationUs),
+) {
+  const { title, pose } = state
+  const { shift, scale } = animation
+  const size = title.size * h,
+    font = fonts[title.font]
+  ctx.font = font.weight + ' ' + size + 'px ' + font.stack
+  const lines = wrap(title.text, boxWidth * w, (s) => ctx.measureText(s).width)
+  const side = { left: -0.5, center: 0, right: 0.5 }[title.align]
+  const x = side * boxWidth * w
+  const pivot = { x: w / 2 + (title.x + pose.x) * w, y: h / 2 + (title.y + pose.y + shift * 0.08) * h }
+  const bounds = () => {
+    const width = title.graphic
+      ? title.graphic.width * h
+      : Math.max(size / 2, ...lines.map((line) => ctx.measureText(line).width))
+    const height = title.graphic ? title.graphic.height * h : lines.length * lineHeight * size
+    return { x: title.graphic ? -width / 2 : x - (side + 0.5) * width, y: -height / 2, w: width, h: height }
+  }
+  return {
+    size,
+    lines,
+    x,
+    side,
+    pivot,
+    angle: (pose.rotation * Math.PI) / 180,
+    scale: scale * pose.scale,
+    bounds,
+  }
+}
 let layer: OffscreenCanvasRenderingContext2D | null = null
 /** Sizes and offsets are fractions of the canvas, so a title keeps its place at any resolution. */
-export function drawTitle(target: Surface, { title, localUs, durationUs, pose }: TitleState) {
+export function drawTitle(target: Surface, state: TitleState) {
+  const { title, localUs, durationUs, pose } = state
   const { width: w, height: h } = target.canvas
-  const { opacity: shown, shift, scale: animated, words } = animate(title, localUs, durationUs)
+  const animation = animate(title, localUs, durationUs)
+  const { opacity: shown, words } = animation
   const opacity = shown * pose.opacity
   if (opacity <= 0 || (title.graphic ? false : words <= 0 || !title.text.trim())) return
   // Overlapping parts are drawn solid on their own surface first, so they fade as one.
@@ -134,20 +171,14 @@ export function drawTitle(target: Surface, { title, localUs, durationUs, pose }:
   const ctx = layered ? layer : target
   if (!ctx) throw Error('Offscreen rendering unavailable.')
   if (layered) ctx.clearRect(0, 0, w, h)
-  const size = title.size * h,
-    font = fonts[title.font],
-    scale = animated * pose.scale
   ctx.save()
-  ctx.font = font.weight + ' ' + size + 'px ' + font.stack
+  const { size, lines, x, side, pivot, angle, scale } = titleLayout(ctx, state, w, h, animation)
   ctx.textBaseline = 'middle'
   ctx.textAlign = title.align
   if (!layered) ctx.globalAlpha = opacity
-  const lines = wrap(title.text, boxWidth * w, (s) => ctx.measureText(s).width)
-  ctx.translate(w / 2 + (title.x + pose.x) * w, h / 2 + (title.y + pose.y) * h + shift * 0.08 * h)
-  ctx.rotate((pose.rotation * Math.PI) / 180)
+  ctx.translate(pivot.x, pivot.y)
+  ctx.rotate(angle)
   ctx.scale(scale, scale)
-  const side = { left: -0.5, center: 0, right: 0.5 }[title.align]
-  const x = side * boxWidth * w
   const y = (i: number) => (i - (lines.length - 1) / 2) * lineHeight * size
   if (title.graphic) {
     if (title.shadow > 0) {

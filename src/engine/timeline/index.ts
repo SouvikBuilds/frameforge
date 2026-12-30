@@ -478,6 +478,7 @@ export function append(p: Project, assetId: string, trackId?: string, at?: numbe
     visual: newVisual(),
     dissolve: null,
     look: newLook(),
+    effect: null,
     colors: [],
     motion: null,
     blend: 'normal',
@@ -634,6 +635,10 @@ export function relocate(p: Project, id: string, trackId: string, wanted: number
 export function setVisual(p: Project, id: string, patch: Partial<Visual>) {
   const at = editableVideo(p, id)
   if (at) Object.assign(at.clip.visual, patch)
+}
+export function setEffect(p: Project, id: string, effect: Clip['effect']) {
+  const at = editableVideo(p, id)
+  if (at) at.clip.effect = effect && { ...effect }
 }
 export function setLook(p: Project, id: string, patch: Partial<Look>) {
   const at = editableVideo(p, id)
@@ -1005,6 +1010,16 @@ export function addTitle(
   const clip: TitleClip = { id: uid(), startUs, durationUs, title: { ...newTitle(), ...style }, motion: null }
   insert(clips, clip)
   return clip.id
+}
+// A sound cue belongs exactly at the playhead. Use another track instead of shifting its timing.
+export function addSound(p: Project, assetId: string, at: number) {
+  const asset = p.assets.find((a) => a.id === assetId)
+  if (asset?.kind !== 'audio') throw Error('Missing sound')
+  const track = p.sequence.tracks.find(
+    (t) => t.type === 'audio' && !t.locked && !t.muted && freeStart(t.clips, asset.duration, at) === at,
+  )
+  if (!track) addTrack(p, 'audio')
+  return addAudio(p, assetId, at, (track ?? p.sequence.tracks[0]!).id)
 }
 /** Adds an audio file in the free space nearest to the requested time, creating a track when needed. */
 export function addAudio(p: Project, assetId: string, wanted: number, trackId?: string) {

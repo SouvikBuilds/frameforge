@@ -1,3 +1,5 @@
+import { palettes } from '../../config/palettes'
+
 /** Pictures and color tables by asset ID. The page and the export worker each fill their own. */
 export const pictures = new Map<string, ImageBitmap>()
 export const tables = new Map<string, Table>()
@@ -43,8 +45,19 @@ const split = (c: Color, dark: Color, bright: Color, amount: number) => {
   return c.map((v, i) => v + amount * mix(dark[i]!, bright[i]!, y)) as Color
 }
 const saturate = (c: Color, amount: number) => c.map((v) => mix(luma(c), v, amount)) as Color
+function gradient(stops: readonly string[]) {
+  const rgb = stops.map((hex) => [1, 3, 5].map((at) => parseInt(hex.slice(at, at + 2), 16) / 255))
+  return (c: Color) => {
+    const at = luma(c) * (rgb.length - 1)
+    const i = Math.min(Math.floor(at), rgb.length - 2)
+    return rgb[i]!.map((v, k) => mix(v, rgb[i + 1]![k]!, at - i)) as Color
+  }
+}
 /** Styles that ship with the editor. They are formulas, so no files or licenses are involved. */
 export const styles: Record<string, { name: string; apply: (c: Color) => Color }> = {
+  ...Object.fromEntries(
+    palettes.map(({ id, name, stops }) => ['style:' + id, { name, apply: gradient(stops) }]),
+  ),
   'style:teal-orange': {
     name: 'Teal & orange',
     apply: (c) => split(c.map((v) => curve(v, 0.35)) as Color, [-0.08, 0.03, 0.08], [0.1, 0.02, -0.1], 1),

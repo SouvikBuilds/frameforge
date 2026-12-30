@@ -1,6 +1,8 @@
 import type { InputAudioTrack } from 'mediabunny'
 import { AudioSampleSink, CanvasSink, openInput } from '../decoder/input'
 import { US } from '../timeline'
+import type { SoundId } from '../../config/sounds'
+import { soundFile } from '../audio/sfx'
 import { uid, type Asset } from '../../types/project'
 import { getMedia, lightKey, removeMedia, saveMedia } from '../../storage/local'
 import { loadResource, parseCube } from '../renderer/resources'
@@ -22,10 +24,25 @@ export const media = (a: Asset) => entries.get(a.storageId)
 export function releaseMedia() {
   for (const item of entries.values()) if (item.poster) URL.revokeObjectURL(item.poster)
   entries.clear()
+  loadedSounds.clear()
 }
 export async function restoreMedia(assets: Asset[]) {
   const restored = new Map<string, Entry>()
+  const sounds = new Map<SoundId, Entry>()
   for (const a of assets) {
+    if (a.kind === 'audio' && a.sfx) {
+      // A missing codec must not prevent the rest of the project from opening.
+      const item =
+        sounds.get(a.sfx) ??
+        (await prepareSound(a.sfx)
+          .then((result) => result.entry)
+          .catch(() => undefined))
+      if (item) {
+        sounds.set(a.sfx, item)
+        restored.set(a.storageId, item)
+      }
+      continue
+    }
     const data = await getMedia(a.storageId)
     if (data && data.file.size === a.size) {
       const item = await entry(data.file, a, data.poster).catch(() => undefined)
@@ -215,6 +232,21 @@ export async function inspectFile(file: File): Promise<{ asset: Asset; poster: B
   } finally {
     input.dispose()
   }
+}
+// Built-in sounds use the same decoder and waveform as imported WAV files. One entry per sound.
+async function prepareSound(id: SoundId) {
+  const file = soundFile(id)
+  const { asset, poster } = await inspectFile(file)
+  if (asset.kind !== 'audio') throw Error('Cannot read this sound.')
+  return { asset: { ...asset, sfx: id }, entry: await entry(file, asset, poster) }
+}
+// Repeated insertion and undo should never allocate more than one file per sound.
+const loadedSounds = new Map<SoundId, Awaited<ReturnType<typeof prepareSound>>>()
+export async function loadSound(id: SoundId) {
+  const item = loadedSounds.get(id) ?? (await prepareSound(id))
+  loadedSounds.set(id, item)
+  entries.set(item.asset.storageId, item.entry)
+  return item.asset
 }
 export async function ingest(file: File, original?: Asset) {
   const { asset, poster } = await inspectFile(file)

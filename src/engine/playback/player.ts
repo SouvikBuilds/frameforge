@@ -156,7 +156,15 @@ export class Player {
         )
       }
   }
+  // Setting a canvas dimension clears it. Size it before the first draw, even when a
+  // project is restored faster than the view can commit the new dimensions.
+  private sizeCanvas(canvas: HTMLCanvasElement) {
+    const { width, height } = this.project.canvas
+    if (canvas.width !== width) canvas.width = width
+    if (canvas.height !== height) canvas.height = height
+  }
   attach(canvas: HTMLCanvasElement) {
+    this.sizeCanvas(canvas)
     this.ctx = canvas.getContext('2d', { alpha: false })
     return () => {
       this.pause()
@@ -167,6 +175,7 @@ export class Player {
   load(p: Project) {
     const reset = this.project.id !== p.id
     this.project = p
+    if (this.ctx) this.sizeCanvas(this.ctx.canvas)
     this.timeline = compile(p)
     this.release(new Set(reset ? [] : p.sequence.tracks.map((t) => t.id)))
     this.connect()

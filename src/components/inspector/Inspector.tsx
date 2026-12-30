@@ -80,6 +80,7 @@ import {
   blendNames,
   clipMoves,
   easeNames,
+  filterTones,
   looks,
   nameOf,
   titleMoves,
@@ -581,10 +582,7 @@ function LookPanel({ clip, locked }: { clip: Clip; locked: boolean }) {
           id="filter"
           disabled={off}
           value={filter ?? ''}
-          onChange={(e) => {
-            const { brightness, contrast, saturation, warmth, fade, vignette } = looks[e.target.value]!
-            put({ brightness, contrast, saturation, warmth, fade, vignette })
-          }}
+          onChange={(e) => put(filterTones(e.target.value))}
         >
           {!filter && (
             <option value="" disabled>

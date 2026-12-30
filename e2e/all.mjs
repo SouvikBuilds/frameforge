@@ -14,6 +14,7 @@ const suites = [
   'storage',
   'quotes',
   'effects',
+  'library',
   'keyframes',
   'blend',
   'speed',

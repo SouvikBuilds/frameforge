@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { soundIds, soundRate, sounds } from '../config/sounds'
 import { fontIds } from '../config/fonts'
 
 const id = z.uuid()
@@ -29,7 +30,12 @@ const pictureInfo = {
   audio: audioInfo.nullable(),
 }
 const videoAssetSchema = z.strictObject({ kind: z.literal('video'), ...fileHeader, ...pictureInfo })
-const audioAssetSchema = z.strictObject({ kind: z.literal('audio'), ...fileHeader, audio: audioInfo })
+const audioAssetSchema = z.strictObject({
+  kind: z.literal('audio'),
+  ...fileHeader,
+  audio: audioInfo,
+  sfx: z.enum(soundIds).optional(),
+})
 // The duration of a picture is its first length on the timeline.
 const imageAssetSchema = z.strictObject({
   kind: z.literal('image'),
@@ -106,7 +112,10 @@ const keysSchema = z.strictObject({
     .refine((keys) => keys.every((k, i) => !i || k.at > keys[i - 1]!.at), 'Keyframes must be in order'),
 })
 const motionSchema = z.union([steadySchema, keysSchema]).nullable()
-export const transitions = ['dissolve', 'black', 'white', 'wipe', 'push', 'zoom', 'circle'] as const
+const originalTransitions = ['dissolve', 'black', 'white', 'wipe', 'push', 'zoom', 'circle'] as const
+export const transitions = [...originalTransitions, 'blinds', 'split', 'diagonal'] as const
+export const videoEffects = ['pixelate', 'split-rgb', 'grain', 'mirror', 'soft-focus'] as const
+const effectSchema = z.strictObject({ kind: z.enum(videoEffects), strength: fraction })
 export const blends = [
   'normal',
   'multiply',
@@ -137,7 +146,7 @@ const flatClip = {
   ...oldClip,
   // A transition from the clip in front. It applies only while that clip still ends at this start.
   dissolve: z
-    .strictObject({ fromId: id, us: z.int().positive().max(20_000_000), kind: z.enum(transitions) })
+    .strictObject({ fromId: id, us: z.int().positive().max(20_000_000), kind: z.enum(originalTransitions) })
     .nullable(),
   look: flatLookSchema,
   motion: motionSchema,
@@ -282,7 +291,14 @@ const colorsSchema = z
   .array(z.strictObject({ ...flatLookSchema.shape, at: z.int().min(-maxTime).max(maxTime) }))
   .max(1000)
   .refine((list) => list.every((p, i) => !i || p.at > list[i - 1]!.at), 'Color points must be in order')
-const clipSchema = z.strictObject({ ...maskedClipSchema.shape, colors: colorsSchema })
+const colorClipSchema = z.strictObject({ ...maskedClipSchema.shape, colors: colorsSchema })
+const clipSchema = z.strictObject({
+  ...colorClipSchema.shape,
+  dissolve: z
+    .strictObject({ fromId: id, us: z.int().positive().max(20_000_000), kind: z.enum(transitions) })
+    .nullable(),
+  effect: effectSchema.nullable(),
+})
 const audioClipSchema = z.strictObject({ ...pacedAudioClipSchema.shape, ...soundFields })
 const titleClipSchema = z.strictObject({ ...oldTitleClip, title: titleSchema, motion: motionSchema })
 const videoTrackSchema = z.strictObject({ ...oldVideoTrack, clips: z.array(clipSchema) })
@@ -312,7 +328,7 @@ const header = {
 const oldAssets = z.array(oldAssetSchema).max(2000)
 const schema = z
   .strictObject({
-    schemaVersion: z.literal(11),
+    schemaVersion: z.literal(12),
     ...header,
     assets: z.array(assetSchema).max(2000),
     sequence: z.strictObject({
@@ -328,6 +344,18 @@ const schema = z
   .superRefine((p, ctx) => {
     const fail = (message: string) => ctx.addIssue({ code: 'custom', message })
     const assets = new Map(p.assets.map((a) => [a.id, a]))
+    for (const asset of p.assets) {
+      if (asset.kind !== 'audio' || !asset.sfx) continue
+      const { seconds } = sounds[asset.sfx]
+      if (
+        asset.duration !== Math.round(seconds * 1_000_000) ||
+        asset.size !== 44 + 2 * Math.round(seconds * soundRate) ||
+        asset.audio.rate !== soundRate ||
+        asset.audio.channels !== 1 ||
+        asset.firstUs !== 0
+      )
+        fail('Invalid built-in sound')
+    }
     const { tracks } = p.sequence
     const clips = tracks.flatMap((t): { id: string }[] => t.clips)
     if (
@@ -382,6 +410,7 @@ export type Visual = z.infer<typeof visualSchema>
 export type Look = z.infer<typeof lookSchema>
 export type Pose = z.infer<typeof poseSchema>
 export type Key = z.infer<typeof keySchema>
+export type VideoEffect = z.infer<typeof effectSchema>
 export type Transition = (typeof transitions)[number]
 export type BlendMode = (typeof blends)[number]
 export type SteadyMotion = z.infer<typeof steadySchema>
@@ -643,7 +672,20 @@ function upgrade10(value: unknown) {
   )
   return { ...old, schemaVersion: 11, sequence: { ...old.sequence, tracks } }
 }
-export const schemaVersion = 11
+// Schema 12 adds an optional video effect and expands the transition choices.
+function upgrade11(value: unknown) {
+  const colorTrack = z.strictObject({ ...oldVideoTrack, clips: z.array(colorClipSchema) })
+  const track = z.discriminatedUnion('type', [colorTrack, titleTrackSchema, audioTrackSchema])
+  const old = z
+    .object({ sequence: z.object({ tracks: z.array(track) }).loose() })
+    .loose()
+    .parse(value)
+  const tracks = old.sequence.tracks.map((t) =>
+    t.type === 'video' ? { ...t, clips: t.clips.map((c) => ({ ...c, effect: null })) } : t,
+  )
+  return { ...old, schemaVersion: 12, sequence: { ...old.sequence, tracks } }
+}
+export const schemaVersion = 12
 export const versionOf = (value: unknown) => z.object({ schemaVersion: z.int() }).parse(value).schemaVersion
 export function readProject(value: unknown): Project {
   const version = versionOf(value)
@@ -660,6 +702,7 @@ export function readProject(value: unknown): Project {
   if (version < 9) current = upgrade8(current)
   if (version < 10) current = upgrade9(current)
   if (version < 11) current = upgrade10(current)
+  if (version < 12) current = upgrade11(current)
   return schema.parse(current)
 }
 export const uid = () => crypto.randomUUID()

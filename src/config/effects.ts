@@ -1,4 +1,4 @@
-import type { BlendMode, Key, Look, SteadyMotion, Transition } from '../types/project'
+import type { BlendMode, Key, Look, SteadyMotion, Transition, VideoEffect } from '../types/project'
 
 const plain: Look = {
   brightness: 0,
@@ -20,7 +20,24 @@ export const looks: Record<string, Look> = {
   Cinematic: { ...plain, brightness: -0.1, contrast: 0.2, saturation: -0.15, warmth: 0.15, vignette: 0.45 },
   Faded: { ...plain, contrast: -0.1, saturation: -0.25, warmth: 0.1, fade: 0.6 },
   'Black & white': { ...plain, contrast: 0.15, saturation: -1 },
+  Honey: { ...plain, brightness: 0.08, saturation: 0.25, warmth: 0.65, fade: 0.18 },
+  Glacier: { ...plain, contrast: 0.18, saturation: -0.28, warmth: -0.62, vignette: 0.22 },
+  Noir: { ...plain, brightness: -0.18, contrast: 0.55, saturation: -1, vignette: 0.58 },
+  'Soft light': { ...plain, brightness: 0.24, contrast: -0.24, saturation: -0.12, fade: 0.23 },
+  'Sun bleach': { ...plain, brightness: 0.24, contrast: 0.15, warmth: 0.32, saturation: -0.35, fade: 0.44 },
+  'Night drive': {
+    ...plain,
+    brightness: -0.4,
+    contrast: 0.32,
+    saturation: 0.38,
+    warmth: -0.38,
+    vignette: 0.5,
+  },
   'Dark for text': { ...plain, brightness: -0.8, saturation: -0.2, vignette: 0.4 },
+}
+export function filterTones(name: string) {
+  const { brightness, contrast, saturation, warmth, fade, vignette } = looks[name]!
+  return { brightness, contrast, saturation, warmth, fade, vignette }
 }
 const pose = (scale: number, x = 0, y = 0) => ({ scale, x, y })
 type Moves = Record<string, SteadyMotion>
@@ -47,6 +64,16 @@ export const transitionNames: Record<Transition, string> = {
   push: 'Push',
   zoom: 'Zoom',
   circle: 'Circle reveal',
+  blinds: 'Blinds',
+  split: 'Center split',
+  diagonal: 'Diagonal wipe',
+}
+export const effectNames: Record<VideoEffect['kind'], string> = {
+  pixelate: 'Pixelate',
+  'split-rgb': 'RGB split',
+  grain: 'Film grain',
+  mirror: 'Mirror',
+  'soft-focus': 'Soft focus',
 }
 export const blendNames: Record<BlendMode, string> = {
   normal: 'Normal',

@@ -11,7 +11,7 @@
 
 React editor → Zustand project and Immer history → timeline compiler → evaluation at an integer microsecond → source timestamp and composition → preview or offline export.
 
-Schema 11 stores ordered tracks of type `audio`, `video` or `title`. Each clip has an explicit integer start. Audio and video clips have a separate source range and a title has a duration. Source out is exclusive. A cross-dissolve is stored on the incoming clip. The compiler derives how far each clip reaches past the cut (`from`, `to`, `lead`, `tail`), limited by unused source, and preview, export and sound all use those values. Clip end and total duration are derived. The compiler indexes assets and builds one sorted span list per track, and binary search resolves each track at any time. A frame boundary is calculated from its absolute index, never by adding rounded deltas. Each decoder converts to seconds only at its API boundary. Trim coordinates are relative to the source video's first displayed timestamp.
+Schema 12 stores ordered tracks of type `audio`, `video` or `title`. Each clip has an explicit integer start. Audio and video clips have a separate source range and a title has a duration. Source out is exclusive. A transition is stored on the incoming clip. The compiler derives how far each clip reaches past the cut (`from`, `to`, `lead`, `tail`), limited by unused source, and preview, export and sound all use those values. Clip end and total duration are derived. The compiler indexes assets and builds one sorted span list per track, and binary search resolves each track at any time. A frame boundary is calculated from its absolute index, never by adding rounded deltas. Each decoder converts to seconds only at its API boundary. Trim coordinates are relative to the source video's first displayed timestamp.
 
 ### Track rules
 
@@ -28,13 +28,19 @@ A project owns metadata and references only. Files, poster URLs and decoded samp
 
 ## Rendering boundary
 
-`compose` in `src/engine/renderer/compose.ts` is the only code that places layers. Preview and export pass it images and the same `visual` data. It uses Canvas 2D on black. Clips with color adjustments first pass through one WebGL 2 shader in `grade.ts`. `poseAt` in the timeline gives the movement of a clip at any time. Titles are drawn by `title.ts` from the clip and the time inside it, with no stored state. Text wraps at 90 percent of the canvas width, and size and offsets are fractions of the canvas. Bundled fonts load before the first title is drawn, and the export worker gets the same bytes. Other fonts come from the system.
+`compose` in `src/engine/renderer/compose.ts` is the only code that places layers. Preview and export pass it images and the same `visual` data. It uses Canvas 2D on black. Clips with video effects or color adjustments first pass through one WebGL 2 shader in `grade.ts`. It samples the effect before color correction. Palette ramps are built-in 3D tables. Effect and filter thumbnails use the same shader. `poseAt` in the timeline gives the movement of a clip at any time. Titles are drawn by `title.ts` from the clip and the time inside it, with no stored state. Text wraps at 90 percent of the canvas width, and size and offsets are fractions of the canvas. Bundled fonts load before the first title is drawn, and the export worker gets the same bytes. Other fonts come from the system.
 
 Preview keeps two media elements per video or audio track. One plays while the other loads the next clip, and both play during a cross-dissolve. The lowest playing video layer is the clock, else the first playing audio clip, and gaps run on wall time. A seek waits for every layer before drawing. During playback, other layers are held to the clock by small speed changes, or a seek above 0.3 s of drift.
 
 Offline export samples the timeline on an independent frame grid through Mediabunny and WebCodecs. A dedicated worker owns the output canvas, encoders and muxer. Neither export nor preview records the screen. The main thread owns worker cancellation and file delivery. Codec checks apply to the selected dimensions and audio topology. Use SDR sources. No HDR or calibrated Rec.709 guarantee yet.
 
 The intended later pipeline replaces the preview decoder with bounded WebCodecs queues, then adds GPU composition with WebGL2 fallback. Extend the evaluator to keyframes before adding effects. Keep the render contract shared. Add worker, AI, plugin and backend modules only as behavior is implemented.
+
+### Monitor and sound library
+
+Preview zoom and scrolling only affect the view. Monitor handles use the same placement, title metrics and movement evaluation as the renderer. A gesture edits base transforms, font size or graphic dimensions in one history entry. The player sets the output canvas dimensions before drawing. The handles and scale bar are separate DOM controls.
+
+The eight sound cues are generated as 48 kHz mono WAVs from stable IDs. An audio asset with an `sfx` field regenerates its file on restore, including after JSON import. It uses the regular waveform, playback, edit and export paths. Insertion keeps the cue at the playhead and selects a free unlocked, unmuted track or creates one. Audition playback owns a separate, temporary object URL.
 
 ## API references
 

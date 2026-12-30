@@ -1,4 +1,5 @@
 @import 'tailwindcss';
+@import '../components/media/shelves.css';
 @source "../components";
 :root {
   color-scheme: dark;
@@ -232,6 +233,8 @@ h3,
 }
 .preview {
   flex: 1;
+  position: relative;
+  container-type: inline-size;
 }
 .inspector {
   flex: 0 0 clamp(236px, 20vw, 354px);
@@ -509,19 +512,19 @@ h3 .lucide {
   flex: 1;
   min-height: 0;
   position: relative;
-  display: grid;
-  place-items: center;
-  grid-template: 100% / 100%;
+  display: flex;
+  overflow: auto;
+  overscroll-behavior: contain;
   padding: 18px 20px;
   container-type: size;
   background: #111215;
 }
 .picture {
-  max-height: 100%;
+  flex: none;
+  margin: auto;
   position: relative;
   background: #070809;
   box-shadow: 0 2px 13px #0004;
-  overflow: hidden;
 }
 canvas {
   display: block;
@@ -549,6 +552,7 @@ canvas {
   color: #25282e;
 }
 .safe {
+  pointer-events: none;
   inset: 5%;
   border: 1px dashed #ffffff61;
 }
@@ -1153,7 +1157,7 @@ dialog small {
 .scopes {
   position: absolute;
   right: 8px;
-  bottom: 8px;
+  top: 54px;
   display: flex;
   gap: 6px;
   padding: 6px;
@@ -1676,4 +1680,111 @@ summary {
 .slider > b {
   width: 34px;
   text-align: right;
+}
+
+.preview .panel-head select {
+  background: var(--inset);
+  border: var(--rule);
+  border-radius: 5px;
+  color: #e0e4eb;
+  padding: 4px;
+  font-size: 12px;
+  margin-right: 4px;
+}
+@container (max-width:465px) {
+  .preview .details {
+    display: none;
+  }
+}
+@container (max-width:320px) {
+  .preview h2 svg {
+    display: none;
+  }
+  .preview .panel-head {
+    gap: 3px;
+    padding: 0 6px;
+  }
+}
+/* Leave the complete corner handles visible even in browsers without overflow-clip-margin. */
+.monitor-clip {
+  position: absolute;
+  inset: -9px;
+  overflow: hidden;
+  pointer-events: none;
+}
+.monitor-overlay {
+  position: absolute;
+  inset: 9px;
+}
+.layer-bounds {
+  position: absolute;
+  cursor: move;
+  pointer-events: auto;
+  touch-action: none;
+  outline: 1px solid var(--orange);
+  box-shadow: 0 0 0 2px #0006;
+}
+.layer-bounds i {
+  position: absolute;
+  width: 11px;
+  height: 11px;
+  background: #fffbf8;
+  border: 1px solid #562009;
+  box-shadow: 0 0 0 1px var(--orange);
+  border-radius: 2px;
+  transform: translate(-50%, -50%);
+}
+.layer-bounds i:after {
+  content: '';
+  position: absolute;
+  inset: -6px;
+}
+[data-corner='nw'] {
+  top: 0;
+  left: 0;
+  cursor: nwse-resize;
+}
+[data-corner='ne'] {
+  top: 0;
+  left: 100%;
+  cursor: nesw-resize;
+}
+[data-corner='se'] {
+  top: 100%;
+  left: 100%;
+  cursor: nwse-resize;
+}
+[data-corner='sw'] {
+  top: 100%;
+  left: 0;
+  cursor: nesw-resize;
+}
+.scale-bar {
+  height: 38px;
+  flex: none;
+  justify-content: center;
+  gap: 10px;
+  border-top: var(--rule);
+  color: #b9bfc9;
+  font-size: 12px;
+}
+.scale-bar input {
+  accent-color: var(--orange);
+  width: min(42%, 280px);
+}
+.scale-bar b {
+  font-weight: 500;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+  width: 54px;
+}
+
+.preview .resize-layer {
+  padding: 0 7px;
+  gap: 5px;
+}
+@container (max-width:550px) {
+  .preview .resize-layer span {
+    display: none;
+  }
 }

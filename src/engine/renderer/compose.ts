@@ -5,15 +5,22 @@ import { masked } from './shapes'
 import { drawTitle, type TitleState } from './title'
 type Surface = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D
 type Picture = HTMLVideoElement | HTMLCanvasElement | OffscreenCanvas
-type Shown = { image: Picture; visual: Visual; look: Look; blend: BlendMode; mask: Mask | null }
+type Shown = {
+  image: Picture
+  visual: Visual
+  look: Look
+  effect: Clip['effect']
+  blend: BlendMode
+  mask: Mask | null
+}
 type Joined = { outgoing: Shown; incoming: Shown; progress: number; kind: Transition }
 export type Drawable = Shown | Joined | TitleState
 
 /** A clip's picture as it looks at a timeline time. */
-export function shownAt(image: Picture, clip: Clip, t: number): Shown {
-  const { visual, blend, mask } = clip,
+export function visualAt(clip: Clip, t: number): Visual {
+  const { visual } = clip,
     pose = poseAt(clip, t)
-  const moved = {
+  return {
     ...visual,
     scale: visual.scale * pose.scale,
     x: visual.x + pose.x,
@@ -21,7 +28,10 @@ export function shownAt(image: Picture, clip: Clip, t: number): Shown {
     rotation: visual.rotation + pose.rotation,
     opacity: visual.opacity * pose.opacity,
   }
-  return { image, visual: moved, look: lookAt(clip, t), blend, mask }
+}
+export function shownAt(image: Picture, clip: Clip, t: number): Shown {
+  const { blend, mask, effect } = clip
+  return { image, visual: visualAt(clip, t), look: lookAt(clip, t), effect, blend, mask }
 }
 export const titleAt = (clip: TitleClip, t: number): TitleState => ({
   title: clip.title,
@@ -50,13 +60,13 @@ export function place(width: number, height: number, v: Visual, w: number, h: nu
     target: { x: (left - v.anchorX) * dw, y: (top - v.anchorY) * dh, w: keepX * dw, h: keepY * dh },
   }
 }
-function drawPicture(ctx: Surface, { image, visual, look, mask }: Shown, level = 1) {
+function drawPicture(ctx: Surface, { image, visual, look, mask, effect }: Shown, level = 1) {
   const { width: w, height: h } = ctx.canvas
   const width = 'videoWidth' in image ? image.videoWidth : image.width
   const height = 'videoHeight' in image ? image.videoHeight : image.height
   if (!width || !height || !(visual.opacity * level)) return
   const { pivot, angle, scale, source: s, target: d } = place(width, height, visual, w, h)
-  const graded = isPlain(look) ? image : grade(image, width, height, look)
+  const graded = isPlain(look) && !effect?.strength ? image : grade(image, width, height, look, effect)
   const picture = mask ? masked(graded, mask, width, height) : graded
   ctx.save()
   ctx.globalAlpha = visual.opacity * level
@@ -112,6 +122,27 @@ const drawTransition: Record<Transition, (ctx: Surface, joined: Joined) => void>
   white: (ctx, joined) => throughColor(ctx, joined, '#ffffff'),
   wipe: (ctx, joined) =>
     reveal(ctx, joined, () => ctx.rect(0, 0, joined.progress * ctx.canvas.width, ctx.canvas.height)),
+  blinds(ctx, joined) {
+    const { width, height } = ctx.canvas
+    reveal(ctx, joined, () => {
+      for (let i = 0; i < 8; i++) ctx.rect(0, (i * height) / 8, width, (smooth(joined.progress) * height) / 8)
+    })
+  },
+  split(ctx, joined) {
+    const { width, height } = ctx.canvas
+    const w = smooth(joined.progress) * width
+    reveal(ctx, joined, () => ctx.rect((width - w) / 2, 0, w, height))
+  },
+  diagonal(ctx, joined) {
+    const { width, height } = ctx.canvas
+    const n = 2 * smooth(joined.progress)
+    reveal(ctx, joined, () => {
+      ctx.moveTo(0, 0)
+      ctx.lineTo(n * width, 0)
+      ctx.lineTo(0, n * height)
+      ctx.closePath()
+    })
+  },
   circle(ctx, joined) {
     const { width, height } = ctx.canvas
     const radius = (smooth(joined.progress) * Math.hypot(width, height)) / 2

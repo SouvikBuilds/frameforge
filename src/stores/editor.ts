@@ -2,6 +2,7 @@ import { create } from 'zustand'
 import { edit, history, travel, type Edit, type History } from '../engine/history'
 import {
   addAudio,
+  addSound,
   addCaptions,
   addTitle as insertTitle,
   cutRanges,
@@ -23,6 +24,7 @@ import {
   remove,
   reorder,
   setDissolve,
+  setTransition,
   split,
   trim,
   US,
@@ -30,10 +32,19 @@ import {
   type SourceSpan,
   type Timeline,
 } from '../engine/timeline'
-import { newProject, readProject, uid, type Asset, type Project, type Title } from '../types/project'
-import { adopt, dropLight, ingest, keepLight, media, restoreMedia } from '../engine/media/library'
+import {
+  newProject,
+  readProject,
+  uid,
+  type Transition,
+  type Asset,
+  type Project,
+  type Title,
+} from '../types/project'
+import { adopt, dropLight, ingest, keepLight, loadSound, media, restoreMedia } from '../engine/media/library'
 import { lastProject, outputName, removeOutput, removeStaleOutputs, saveProject } from '../storage/local'
 import { loadFonts } from '../engine/media/fonts'
+import type { SoundId } from '../config/sounds'
 import { isSubtitle, readSubtitles } from '../engine/media/subtitles'
 import { captions, captionStyle, type Caption } from '../engine/speech/captions'
 import type { Word } from '../engine/speech/pieces'
@@ -172,6 +183,28 @@ export function addClip(asset: Asset, target: Target = {}) {
     return span.end
   } catch (error) {
     notify(explain(error))
+  }
+}
+export async function insertSound(sound: SoundId) {
+  if (state().busy) return
+  player.pause()
+  const at = player.snapshot().time
+  set({ busy: 'Adding sound…', notice: '' })
+  try {
+    const existing = state().history.project.assets.find(
+      (a) => a.kind === 'audio' && a.sfx === sound && media(a),
+    )
+    const asset = existing ?? (await loadSound(sound))
+    let id = ''
+    const next = edit(state().history, (p) => {
+      if (!existing) p.assets.push(asset)
+      id = addSound(p, asset.id, at)
+    })
+    commit(next, id, at)
+  } catch (error) {
+    notify(explain(error))
+  } finally {
+    set({ busy: '' })
   }
 }
 /** Adds a title at the playhead and shows it with its entrance finished. */
@@ -493,10 +526,18 @@ export function dissolveTarget() {
 export function addDissolve() {
   const target = dissolveTarget()
   if (!target) return
+  applyTransition(target.clip.id, 'dissolve')
+}
+/** Keep the existing length when changing the style of an active transition. */
+export function applyTransition(id: string, kind: Transition | null) {
+  const target = spanOf(id)
+  if (target?.kind !== 'media') return
   try {
-    const next = edit(state().history, (p) => setDissolve(p, target.clip.id, US))
-    // Show the middle of the new dissolve.
-    commit(next, target.clip.id, spanOf(target.clip.id, compile(next.project))!.start)
+    const next = edit(state().history, (p) => {
+      if (!kind || !target.lead) setDissolve(p, id, kind ? US : 0)
+      if (kind) setTransition(p, id, kind)
+    })
+    commit(next, id, spanOf(id, compile(next.project))!.start)
   } catch (error) {
     notify(explain(error))
   }

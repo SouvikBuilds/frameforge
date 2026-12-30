@@ -362,6 +362,16 @@ New folder. No existing project was changed. The plan and module boundaries are 
 * Files up to 5 MB can use UTF-8 or BOM-marked UTF-16. Styling and placement metadata are omitted. Visible titles are burned into the picture. The project limits of eight title tracks, 20,000 clips and 24 hours still apply.
 * Added `e2e/subtitles.mjs`. The full Playwright run could not start Chrome or bind localhost in this sandbox. Rerun `npm run test:e2e` with those capabilities.
 
+## Color panels, monitor controls, effects and sound library
+
+* Added nine palettes in Warm, Cool and Graphic panels. Videos use the palette as a gradient map with an adjustable mix. Text and shapes use individual swatches. Filter and effect thumbnails use the shared shader.
+* Added Fit and 25–400% preview zoom, scrolling, and a Resize tool for dragging and scaling video, titles, images and shapes. Actual edits use the existing project fields and merge into one undo per drag.
+* Added five adjustable effects, six filter presets, three transitions (blinds, center split and diagonal wipe) and eight locally generated sound effects. The new panels work offline. One video effect can be combined with a filter and a color style per clip.
+* Schema 12 adds video effects, more transition kinds and an optional sound ID on audio assets. Older projects migrate without an active effect. The migration test uses `project-v11.json`. Project storage keeps the original record under `before-schema-12:<id>` at first save.
+* Type checking, lint, 168 unit tests and both builds passed. Added `e2e/library.mjs`. Playwright Chrome processes aborted and localhost listeners failed with EPERM in this sandbox. Run `npm run test:e2e` where Chrome and listeners are supported.
+* A separate Chrome check exercised monitor zoom and scaling, swatches, presets, all five video effects, the new transitions, overlapping sounds, undo, reload and MP4 export. FFmpeg decoded all 72 frames of the 480 × 270, 24 fps file. It showed the 75% mirrored layer with Lagoon and Honey, a diagonal wipe at frame 36, and 48 kHz AAC with the whoosh in the expected 1.5–2.3 s window. This export preceded the last handle clipping and player sizing changes.
+* Safari exercised all eight sounds and a corner drag. A restored project had a black initial frame until stepping forward and back. Further Safari work was stopped at the user's request. Desktop Chrome remains the verified target. No deployment performed.
+
 ### Next milestone
 
 The user deploys on Vercel. Afterwards check quotes, subtitles and an export on the live address. Phase 8 cloud work needs an explicit request.
