@@ -73,7 +73,7 @@ try {
     await byName('Add to timeline · speech-' + id + '.mp4').click()
     assert.equal(models.seen.count, 0, 'Nothing may be downloaded before subtitles start')
     const make = async () => {
-      await byName('Automatic subtitles').click()
+      await byName('Subtitles').click()
       await page.getByLabel('Spoken language').selectOption(id)
       const began = Date.now()
       await byName('Create subtitles').click()
@@ -137,7 +137,7 @@ try {
       await idle()
       const again = await make()
       assert.equal(models.seen.count, requests, 'The stored model was downloaded again')
-      await byName('Automatic subtitles').click()
+      await byName('Subtitles').click()
       await byName('Delete downloaded models').click()
       await byName('Delete downloaded models').waitFor({ state: 'detached' })
       await byName('Close').click()

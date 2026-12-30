@@ -65,7 +65,7 @@ try {
   if (report.background !== 'ok') await byName('Close').click()
   await byName('Delete clip (Backspace)').click()
   await byName('Add to timeline · speech-en.mp4').click()
-  await byName('Automatic subtitles').click()
+  await byName('Subtitles').click()
   await page.getByLabel('Spoken language').selectOption('en')
   await byName('Create subtitles').click()
   report.subtitles = await outcome(100000)

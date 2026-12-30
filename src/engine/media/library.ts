@@ -154,7 +154,7 @@ export async function inspectFile(file: File): Promise<{ asset: Asset; poster: B
   try {
     if (!(await input.canRead()))
       throw Error(
-        'Unrecognized container. Choose MP4, MOV or WebM video, or MP3, WAV, M4A, AAC, OGG or FLAC audio.',
+        'Unrecognized container. Choose MP4, MOV or WebM video, MP3, WAV, M4A, AAC, OGG or FLAC audio, or SRT or VTT subtitles.',
       )
     const video = await input.getPrimaryVideoTrack(),
       audio = await input.getPrimaryAudioTrack()

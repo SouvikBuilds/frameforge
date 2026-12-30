@@ -30,11 +30,12 @@ import {
   type SourceSpan,
   type Timeline,
 } from '../engine/timeline'
-import { newProject, readProject, uid, type Asset, type Project } from '../types/project'
+import { newProject, readProject, uid, type Asset, type Project, type Title } from '../types/project'
 import { adopt, dropLight, ingest, keepLight, media, restoreMedia } from '../engine/media/library'
 import { lastProject, outputName, removeOutput, removeStaleOutputs, saveProject } from '../storage/local'
 import { loadFonts } from '../engine/media/fonts'
-import { captions, captionStyle } from '../engine/speech/captions'
+import { isSubtitle, readSubtitles } from '../engine/media/subtitles'
+import { captions, captionStyle, type Caption } from '../engine/speech/captions'
 import type { Word } from '../engine/speech/pieces'
 import { quoteTitle, type Quote } from '../engine/media/quotes'
 import { player } from '../engine/playback/player'
@@ -196,16 +197,19 @@ export function addTitle(style?: Parameters<typeof insertTitle>[3], target: Targ
     notify(explain(error))
   }
 }
-/** Adds recognized words as subtitles in one undo step. */
+/** File and speech captions both select the first title and undo in one step. */
+function insertSubtitles(cues: readonly Caption[], title: Title, name?: string) {
+  let id = ''
+  const next = edit(state().history, (p) => {
+    id = addCaptions(p, cues, title, name)
+  })
+  commit(next, id, spanOf(id, compile(next.project))!.start)
+}
 export function addSubtitles(words: readonly Word[], bengali: boolean) {
   const { width, height } = state().history.project.canvas
   const { title, maxChars } = captionStyle(width / height, bengali)
-  let id: string | undefined
   try {
-    const next = edit(state().history, (p) => {
-      id = addCaptions(p, captions(words, maxChars), title)
-    })
-    commit(next, id, id ? spanOf(id, compile(next.project))!.start : undefined)
+    insertSubtitles(captions(words, maxChars), title)
     return true
   } catch (error) {
     notify(explain(error))
@@ -569,6 +573,16 @@ export async function importFiles(files: File[], target?: Target, original?: Ass
   for (const file of files) {
     try {
       set({ busy: 'Importing ' + file.name })
+      if (isSubtitle(file)) {
+        if (original) throw Error('Relink with the original media file.')
+        const cues = await readSubtitles(file)
+        const { width, height } = state().history.project.canvas
+        const bengali = cues.some((cue) => /\p{Script=Bengali}/u.test(cue.text))
+        const { title } = captionStyle(width / height, bengali)
+        // File timestamps are relative to sequence zero, independent of the playhead or drop position.
+        insertSubtitles(cues, title, file.name)
+        continue
+      }
       const assets = state().history.project.assets
       const same = assets.filter((a) => a.name === file.name && a.size === file.size)
       // Copying a file changes its date, so a missing file is also found without it.

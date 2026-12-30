@@ -15,6 +15,7 @@ import {
 } from 'lucide-react'
 import { Button } from '../ui/button'
 import { media } from '../../engine/media/library'
+import { subtitleFormats } from '../../engine/media/subtitles'
 import { addClip, importFiles, useEditor, type Target } from '../../stores/editor'
 import { timecode } from '../../engine/timeline'
 import type { Asset } from '../../types/project'
@@ -73,7 +74,7 @@ export function Library() {
         type="file"
         ref={input}
         multiple
-        accept="video/mp4,video/webm,video/quicktime,.mov,.mp4,.webm,.m4v,audio/*,image/png,image/jpeg,image/webp,image/gif,image/avif,.cube,.mp3,.wav,.m4a,.aac,.ogg,.flac"
+        accept={`video/mp4,video/webm,video/quicktime,.mov,.mp4,.webm,.m4v,audio/*,image/png,image/jpeg,image/webp,image/gif,image/avif,.cube,.mp3,.wav,.m4a,.aac,.ogg,.flac,${subtitleFormats}`}
         onChange={(e) => {
           void importFiles([...(e.target.files ?? [])], undefined, relink.current)
           e.target.value = ''
@@ -107,11 +108,11 @@ export function Library() {
                 <Upload />
               </i>
             </span>
-            <strong>Drop videos or music here</strong>
+            <strong>Drop media or subtitles here</strong>
             <span>
               or <b>browse files</b> to import
             </span>
-            <small>MP4 · MOV · WebM · MP3 · WAV · PNG · JPG</small>
+            <small>MP4 · MOV · WebM · MP3 · WAV · PNG · JPG · SRT · VTT</small>
           </button>
         ) : assets.length === 0 ? (
           <p className="hint">No matching files</p>

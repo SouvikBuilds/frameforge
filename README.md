@@ -28,6 +28,14 @@ Import an audio file like a video. Click it to add it at the playhead, or drag i
 
 Click the quote marks in the timeline toolbar, search by word, author or topic, and click a quote to add it as a title. This needs an internet connection. Edit the text, font and position in the inspector. For Bengali text, choose the font **Hind Siliguri**.
 
+### Import subtitles
+
+Click **Subtitles** in the timeline toolbar and choose **Import subtitle file**. You can also use **Media → Import** or drop an `.srt` or `.vtt` file on the media panel or timeline. This works offline, including on silent video.
+
+FrameForge adds editable titles at the file’s timestamps, measured from the start of the timeline and rounded to the nearest frame. Overlapping captions use separate title tracks. Select a caption to edit its text, timing or style. **Cmd/Ctrl Z** undoes the whole file. The project saves the titles, so you can reopen it without the original subtitle file.
+
+Use UTF-8 or UTF-16 with a byte order mark, up to 5 MB per file. Text and line breaks are imported with FrameForge’s subtitle style. Visible captions are burned into the exported video. Hide the track to export without them.
+
 ### Automatic subtitles
 
 Click the captions button in the timeline toolbar, choose the spoken language and the track with the voice, and click **Create subtitles**. The first time, this downloads a speech model (110 MB for English, 1.1 GB for Bengali). Recognition runs on your computer and the sound is not uploaded. Check the text before you publish it. To restyle all subtitles, change one and click **Use this style on the whole track**.
@@ -114,7 +122,7 @@ Run commands from this directory. The static site build is **npm run build:web**
 | `npm run typecheck` | Strict TypeScript |
 | `npm run lint` | Oxlint |
 | `npm test` | Timeline, tracks, migration, history, mixer and layout unit tests |
-| `npm run test:e2e` | 19 Playwright suites in installed Chrome, listed in `e2e/all.mjs`, with independently decoded exports. Run a full build first |
+| `npm run test:e2e` | 20 Playwright suites in installed Chrome, listed in `e2e/all.mjs`, with independently decoded exports. Run a full build first |
 | `npm run test:browser-page` | Generate an isolated test page in .test-results after a full build |
 | `npm run test:outputs` | Compare the saved verification files with the programmatically generated source |
 

@@ -20,7 +20,9 @@ import type {
   Visual,
 } from '../../types/project'
 import {
+  maxClips,
   maxSpeed,
+  maxTime,
   maxTracks,
   minSpeed,
   newAudioTrack,
@@ -926,33 +928,51 @@ export function duck(p: Project, trackId: string, speech: readonly Range[], dept
       ])
   }
 }
-/** Puts captions on a new title track, on whole frames. */
+/** Place time-ordered captions on whole frames. Simultaneous speakers need separate title tracks. */
 export function addCaptions(
   p: Project,
   list: readonly { text: string; startUs: number; endUs: number }[],
   title: Title,
+  name = 'Subtitles',
 ) {
-  addTrack(p, 'title')
-  const track = p.sequence.tracks.at(-1)
-  if (track?.type !== 'title') throw Error('Missing title track')
-  track.name = 'Subtitles'
   const { fps } = p.canvas
-  const snapped = (us: number) => frameUs(Math.round((us * fps) / US), fps)
-  let free = 0
+  const rows: TitleClip[][] = []
+  const existing = p.sequence.tracks.reduce((sum, track) => sum + track.clips.length, 0)
+  if (existing + list.length > maxClips) throw Error('A project can contain up to 20,000 clips.')
+  const available = maxTracks - p.sequence.tracks.filter((t) => t.type === 'title').length
+  const frame = (us: number) => Math.round((us * fps) / US)
   for (const { text, startUs, endUs } of list) {
-    const from = Math.max(free, snapped(startUs)),
-      to = snapped(endUs)
-    if (to <= from) continue
-    track.clips.push({
+    const first = Math.min(frame(startUs), frame(maxTime) - 1)
+    const from = frameUs(first, fps)
+    const to = frameUs(Math.max(first + 1, frame(endUs)), fps)
+    let row = rows.find((clips) => clipEnd(clips.at(-1)!) <= from)
+    if (!row) {
+      if (rows.length >= available)
+        throw Error('Not enough free title tracks for these subtitles. Remove a title track and try again.')
+      row = []
+      rows.push(row)
+    }
+    row.push({
       id: uid(),
       startUs: from,
       durationUs: to - from,
       title: { ...title, text },
       motion: null,
     })
-    free = to
   }
-  return track.clips[0]?.id
+  if (!rows.length) throw Error('No subtitles found.')
+  // Leave room for two lines of text per row, even on a short canvas.
+  const size = Math.min(title.size, 0.8 / (2.7 * rows.length))
+  rows.forEach((clips, i) => {
+    const track = newTitleTrack(name.slice(0, 250) + (i ? ' ' + (i + 1) : ''))
+    for (const clip of clips) {
+      clip.title.size = size
+      clip.title.y = title.y - i * 2.7 * size
+    }
+    track.clips = clips
+    p.sequence.tracks.push(track)
+  })
+  return rows[0]![0]!.id
 }
 /** Gives every title on the same track the look, place and animation of one title. */
 export function styleTrack(p: Project, id: string) {

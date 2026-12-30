@@ -8,6 +8,7 @@ const suites = [
   'migration',
   'gaps',
   'titles',
+  'subtitles',
   'audio',
   'dissolve',
   'storage',

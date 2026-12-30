@@ -19,7 +19,7 @@ export const bindings = {
   find: { label: 'Find a command', keys: ['mod+k'] as string[] },
   elements: { label: 'Add a shape, sticker or picture', keys: [] as string[] },
   quotes: { label: 'Add a quote', keys: [] as string[] },
-  subtitles: { label: 'Make automatic subtitles', keys: [] as string[] },
+  subtitles: { label: 'Import SRT or VTT files or make automatic subtitles', keys: [] as string[] },
   silence: { label: 'Cut silent parts', keys: [] as string[] },
   duck: { label: 'Lower music under speech', keys: [] as string[] },
   export: { label: 'Export video', keys: [] as string[] },

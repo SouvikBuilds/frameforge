@@ -2,7 +2,9 @@ import { z } from 'zod'
 import { fontIds } from '../config/fonts'
 
 const id = z.uuid()
-const time = z.int().min(0).max(86_400_000_000)
+export const maxTime = 86_400_000_000
+export const maxClips = 20_000
+const time = z.int().min(0).max(maxTime)
 const label = z.string().trim().min(1).max(255)
 const audioInfo = z.strictObject({
   codec: label,
@@ -85,7 +87,6 @@ const poseSchema = z.strictObject({
 })
 /** Steady movement from the start of a clip to its end. */
 const steadySchema = z.strictObject({ from: poseSchema, to: poseSchema })
-const maxTime = 86_400_000_000
 export const easings = ['smooth', 'linear', 'in', 'out', 'hold'] as const
 const keySchema = z.strictObject({
   ...poseSchema.shape,
@@ -335,7 +336,7 @@ const schema = z
       new Set(tracks.map((t) => t.id)).size !== tracks.length
     )
       fail('Duplicate asset, track or clip ID')
-    if (clips.length > 20000) fail('Too many clips')
+    if (clips.length > maxClips) fail('Too many clips')
     for (const type of ['video', 'title', 'audio'])
       if (tracks.filter((t) => t.type === type).length > maxTracks) fail('Too many tracks')
     if (!tracks.some((t) => t.type === 'video')) fail('A sequence needs a video track')

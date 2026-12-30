@@ -281,7 +281,7 @@ export function Timeline({ zoom, setZoom, open }: Zoom) {
         <Button title="Shapes and stickers" onClick={() => open('elements')}>
           <Shapes />
         </Button>
-        <Button title="Automatic subtitles" onClick={() => open('subtitles')}>
+        <Button title="Subtitles" onClick={() => open('subtitles')}>
           <Captions />
         </Button>
         <Button title="Cut silent parts" onClick={() => open('silence')}>

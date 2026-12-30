@@ -354,6 +354,14 @@ New folder. No existing project was changed. The plan and module boundaries are 
 * The timeline test covers a 0.5 s head trim at 24 fps. A separate check used the export frame reader to select H.264 keyframes for a test MP4. FFmpeg decoded 212 frames with the cut at frame 100, matching source frames 12 through 223. This checked frame selection without the browser encoder.
 * The sandbox blocked Playwright's Chrome launch and localhost listeners. Rerun `npm run test:e2e` in an environment that supports both.
 
+## Subtitle file import
+
+* Confirmed that a valid SRT reached the media decoder and failed with “Unrecognized container.” The file picker also excluded subtitles.
+* Added local SRT and WebVTT import through Media, the timeline drop area and **Subtitles → Import subtitle file**. Each file creates editable titles in one undo step. Existing preview, storage, JSON and export paths handle them without a schema change. Cues use sequence time and snap to frames. Overlaps use extra title tracks.
+* Typecheck, lint, 158 unit tests and both builds passed. An isolated Chrome check on the standalone build covered SRT import with silent video, WebVTT drag-and-drop, invalid input, undo/redo, save, reload, preview and MP4 export. FFmpeg decoded all 72 frames of the 24 fps output. Captions appeared only on frames 12–35 and 48–65, counting from zero.
+* Files up to 5 MB can use UTF-8 or BOM-marked UTF-16. Styling and placement metadata are omitted. Visible titles are burned into the picture. The project limits of eight title tracks, 20,000 clips and 24 hours still apply.
+* Added `e2e/subtitles.mjs`. The full Playwright run could not start Chrome or bind localhost in this sandbox. Rerun `npm run test:e2e` with those capabilities.
+
 ### Next milestone
 
 The user deploys on Vercel. Afterwards check quotes, subtitles and an export on the live address. Phase 8 cloud work needs an explicit request.

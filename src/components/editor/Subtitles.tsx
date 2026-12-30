@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
+import { FileUp } from 'lucide-react'
+import { isSubtitle, subtitleFormats } from '../../engine/media/subtitles'
 import { runTool, soundOnly } from '../../engine/tools/client'
 import { stages, type ToolResult } from '../../engine/tools/job'
 import { languageIds, languages, runs, type LanguageId } from '../../engine/speech/models'
 import { deleteModels, storedModelFiles } from '../../engine/speech/store'
-import { addSubtitles, explain, useEditor } from '../../stores/editor'
+import { addSubtitles, explain, importFiles, useEditor } from '../../stores/editor'
 import { Dialog } from '../ui/dialog'
 import { Button } from '../ui/button'
 
@@ -16,6 +18,7 @@ export function Subtitles({ close }: { close: () => void }) {
   const [progress, setProgress] = useState<Progress | null>(null)
   const [error, fail] = useState('')
   const [stored, setStored] = useState<string[]>([])
+  const input = useRef<HTMLInputElement>(null)
   const stop = useRef<(() => void) | null>(null)
   const check = () =>
     void storedModelFiles().then(
@@ -57,7 +60,32 @@ export function Subtitles({ close }: { close: () => void }) {
     }
   }
   return (
-    <Dialog title="Automatic subtitles" close={close}>
+    <Dialog title="Subtitles" close={close}>
+      <input
+        ref={input}
+        type="file"
+        hidden
+        accept={subtitleFormats}
+        aria-label="Choose a subtitle file"
+        onChange={(e) => {
+          const file = e.target.files?.[0]
+          e.target.value = ''
+          if (!file) return
+          if (!isSubtitle(file)) {
+            fail('Choose an SRT or WebVTT file.')
+            return
+          }
+          close()
+          void importFiles([file])
+        }}
+      />
+      <Button size="md" variant="outline" disabled={!!progress} onClick={() => input.current?.click()}>
+        <FileUp /> Import subtitle file
+      </Button>
+      <p className="hint">
+        SRT or WebVTT files add editable titles at their saved times from the start of the timeline.
+      </p>
+      <h3 className="border-t border-white/10 pt-4 font-medium">Automatic subtitles</h3>
       <label>
         Spoken language
         <select
@@ -84,6 +112,7 @@ export function Subtitles({ close }: { close: () => void }) {
         </select>
       </label>
       <p className="hint">
+        {!sources.length && 'Add a clip with sound to generate subtitles. '}
         {note} Music makes recognition harder, so choose the track with the voice.{' '}
         {ready
           ? 'The speech model is already on this computer.'
