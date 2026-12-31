@@ -1,3 +1,4 @@
+import { samplePalette } from '../renderer/palette'
 import { voiceFilters } from '../audio/voice'
 import { compose, shownAt, titleAt, type Drawable } from '../renderer/compose'
 import {
@@ -274,6 +275,11 @@ export class Player {
       this.onError('Preview failed. ' + (error instanceof Error ? error.message : String(error)))
     }
   }
+  sampleColors() {
+    if (!this.ctx || !this.timeline.total || this.ctx.canvas.getAttribute('aria-busy') === 'true')
+      throw Error('Wait for a frame in Preview, then try again.')
+    return samplePalette(this.ctx.canvas)
+  }
   private busy(value: boolean) {
     this.ctx?.canvas.setAttribute('aria-busy', String(value))
   }
@@ -302,10 +308,18 @@ export class Player {
     let pending = available.length
     // Until then the canvas still shows the picture from before.
     this.busy(pending > 0)
+    let freshVideo = false
     const start = () => {
       this.draw(t)
       this.busy(false)
-      if (!this.clock.playing) return
+      if (!this.clock.playing) {
+        // WebKit can fire loadeddata before the first frame is ready to draw on the canvas.
+        if (freshVideo)
+          this.raf = requestAnimationFrame(() => {
+            if (generation === this.generation) this.draw(t)
+          })
+        return
+      }
       this.level(t)
       const active = [...this.slots.values()].filter((s) => s.span)
       void Promise.all(
@@ -322,6 +336,7 @@ export class Player {
       const slot = this.idle(at.trackId, keyOf(at.asset))!
       // Set first. An element already at the position completes at once and draws.
       slot.span = at
+      if (at.asset.kind === 'video' && slot.video.readyState < 2) freshVideo = true
       this.prepare(
         slot,
         at,

@@ -15,6 +15,8 @@
 | [Pick a palette or recolor text](#color-palettes) | A video, title or shape | Left **Color** tab next to **Media** |
 | [Adjust color or change it over time](#filters-and-color-points) | A video | **Inspector → Color** or left **Effects → Filters** |
 | [Apply an effect or join two shots](#effects-and-transitions) | One video at a cut for transitions, or any video for an effect | Left **Effects → Video** or **Transitions** |
+| [Install effects](#install-an-effect-pack) | A video | **Effects → Plugins** |
+| [Edit slow motion](#edit-a-velocity-curve) | A video or audio clip | **Inspector → Speed and volume → Velocity graph** |
 | [Mask an area or blend layers](#masks-and-blending) | The upper video | **Inspector → Mask** or **Blend** |
 | [Add text, quotes, stickers or a logo](#titles-and-graphics) | A time on the ruler | Toolbar above the timeline |
 | [Import or generate captions](#subtitles) | A subtitle file or a track with speech | Timeline toolbar → **Subtitles** |
@@ -149,6 +151,10 @@ Scroll below **Speed to next**. Use **Graph** to choose **Zoom**, **Offset X**, 
 | Warm | Ember, Sandstone, Rosewater |
 | Cool | Lagoon, Arctic, Moss |
 | Graphic | Neon dusk, Arcade, Ink |
+| Film | Coastline, Print, Silver screen |
+| Nature | Cedar, Terracotta, Tide pool |
+| Pastel | Lilac, Sorbet, Sea glass |
+| Duotone | Cobalt, Mulberry, Saffron |
 
 **On video**, click an entire palette row. FrameForge maps the darkest areas of the shot to the leftmost color and highlights to the rightmost color. Try **Cool → Lagoon**, then set **Mix** to about 30% for a subtle tint. Raise it toward 100% for a stronger result. **Clear color style** removes the palette while keeping the filter adjustments.
 
@@ -156,26 +162,37 @@ Scroll below **Speed to next**. Use **Graph** to choose **Zoom**, **Offset X**, 
 
 **On a shape**, choose **Fill** or **Outline** and click a swatch. Adjust the outline under **Inspector → Edges**. Imported pictures keep their original colors.
 
+### Create a palette
+
+Pause on a frame you like and choose **Color → Create palette → From preview**. FrameForge samples five colors from the displayed picture, including visible overlays. You can also start from the palette applied to your clip.
+
+Click a swatch to change it or use **Reverse colors**. Name the set and click **Save palette**. Choose the new row under **Project** to apply it to video, or pick one of its swatches for a title or shape. Removing a set from the list leaves existing edits intact.
+
 ## Filters and color points
 
 ### Choose a filter or style
 
 1. Select a video. Open **Effects → Filters** on the left to compare thumbnails, or **Inspector → Color → Filter** on the right to choose by name. Try **Honey** for warmth, **Noir** for high-contrast monochrome or **Dark for text** behind a title.
-2. Fine-tune the six sliders below **Inspector → Color**. A hand-edited combination may show **Custom**.
+2. Under **Inspector → Color**, type a number and press Enter. Try **Brightness** at `0.25` and **Contrast** at `0.5`. Use arrow keys on a slider or hold Shift while dragging to make fine changes. Escape cancels a typed edit.
 3. For a second layer of color, choose **Color style** and set **Style strength**. This is the same setting as **Mix** for a palette. A palette, included style and imported LUT share one slot. Selecting a new one replaces the previous style.
 
 | Slider | What to watch in Preview |
 | --- | --- |
 | Brightness | Lighten or darken the whole picture. Check bright areas for lost detail. |
 | Contrast | Increase the separation of dark and light areas, or soften it. |
+| Exposure (EV) | Set exposure in 0.05-stop steps. +1 EV doubles linear light before clipping. |
+| Shadows | Lift or lower dark areas without moving bright whites. |
+| Midtones | Adjust middle brightness levels while keeping the endpoints fixed. |
+| Highlights | Control the lightest areas. Detail clipped in the source cannot be recovered. |
+| Tint | Move toward green or magenta to balance a color cast. |
 | Saturation | Intensify colors or pull the slider down to remove color. |
 | Warmth | Shift toward warmer or cooler tones. Check a neutral surface. |
 | Fade | Lift dark areas for a washed-out look. |
 | Vignette | Darken the edges to draw attention inward. |
 
-**Filter choices.** Try Vivid, Warm or Cool for simple adjustments. Cinematic, Faded, Black & white and Noir change contrast or saturation. Honey, Glacier, Soft light, Sun bleach and Night drive combine tone and color changes. Dark for text dims the shot behind an overlay.
+**Filter choices.** Try Vivid, Warm or Cool for simple adjustments. Cinematic, Faded, Black & white and Noir change contrast or saturation. Honey, Glacier, Soft light, Sun bleach and Night drive combine tone and color changes. Dark for text dims the shot behind an overlay. Try Window light or High noon for difficult lighting, City lights or Deep sea for cool shadows, and Pearl mono for a softer black and white.
 
-**Included styles.** The **Color style** menu includes all nine palettes plus Teal & orange, Golden hour, Moody, Old film, Night blue, Pastel and Silver. Choose **None** to clear the style.
+**Included styles.** The **Color style** menu includes all 21 built-in palettes plus Teal & orange, Golden hour, Moody, Old film, Night blue, Pastel and Silver. Choose **None** to clear the style.
 
 **Import a LUT.** A lookup table maps input colors to new colors. Use **Media → Import** to select a 3D `.cube` file. Select the video and choose **Inspector → Color → Color style → Imported LUTs**. You can also click the table in Media with the video selected. FrameForge accepts sizes 2–65 with a standard 0–1 input range.
 
@@ -187,15 +204,21 @@ Scroll below **Speed to next**. Use **Graph** to choose **Zoom**, **Offset X**, 
 2. Move a second later within the shot. Set **Saturation** to −100. This creates the next point. Play from before the first point to see the gradual change.
 3. Use the arrows beside **Add color point** to revisit a point and the trash icon to delete it. To restore the color later, move forward and return **Saturation** to 0.
 
-Once a clip has color points, slider and filter changes apply at the playhead. FrameForge blends the six values evenly between points. **Color style** and its strength apply to the entire clip.
+Once a clip has color points, slider and filter changes apply at the playhead. FrameForge blends all eleven values evenly between points. **Color style** and its strength apply to the entire clip.
 
-**Before copying or resetting**, check what you want to keep. **Filter → None** returns the six adjustments to neutral at the current edit. **Reset color** clears the clip’s adjustments, style and color points. **Use on all video clips** copies the current look to other videos on unlocked tracks and clears their color points. The source clip keeps its points.
+**Before copying or resetting**, check what you want to keep. **Filter → None** returns the eleven adjustments to neutral at the current edit. **Reset color** clears the clip’s adjustments, style and color points. **Use on all video clips** copies the current look to other videos on unlocked tracks and clears their color points. The source clip keeps its points.
 
 ## Effects and transitions
 
 ### Apply a video effect
 
 Select a video and open **Effects → Video** in the left library. Click **Pixelate**, **RGB split**, **Film grain**, **Mirror** or **Soft focus**. Adjust **Amount** above the thumbnails. Use **Remove video effect** to clear it. Each clip can combine one video effect with a filter and a color style.
+
+### Install an effect pack
+
+Open **Effects → Plugins**. Choose **Free starter pack**, then **Import pack** and select the downloaded `.ffpack.json` file. Select a video and click **Crisp detail**, **Paper relief**, **Infrared** or **Negative**. Adjust **Amount** to blend the effect into the shot.
+
+You can download and share a pack from its header. Packs are stored in this browser. Each applied effect travels with your project even if you uninstall the pack. FrameForge supports its own data-only packs. Native Premiere Pro and After Effects plugins cannot run here. For a 3D `.cube` LUT, use **Media → Import**.
 
 ### Add a transition at a cut
 
@@ -264,6 +287,16 @@ Select a video or audio clip. Near the top of the Inspector, open **Speed and vo
 - **Gradual speed** varies between half and double speed. Choose **Slow to fast**, **Fast to slow**, **Slow in the middle** or **Fast in the middle**, then **Start**. Check the new length and any neighboring transitions.
 - **Play backwards** reverses both the picture and its sound. Click **Start** to make the reversed copy.
 - The **Preview speed** menu below the monitor plays the edit at 0.25× to 2× for review. The **Loop preview** button repeats playback. Both leave the export speed unchanged.
+
+### Edit a velocity curve
+
+Open **Velocity graph** below **Gradual speed**. Drag the middle point down to **0.5×** to slow the middle of a shot while keeping both ends at normal speed. The horizontal axis follows the source from start to finish. The vertical axis multiplies the clip’s current speed by 0.25× to 4×.
+
+Click empty space to add a point. Select a point and type **Source position** or **Point speed**, drag it, or use arrow keys. The two end points stay at the edges. Choose **Smooth** for gentle changes or **Linear** for a constant rate of change in speed across the source.
+
+Check the estimated duration, then click **Apply velocity → Start**. FrameForge renders a local copy and stretches the sound with it. Slow motion repeats source frames. Check transitions and neighboring clips after a duration change.
+
+The applied graph is saved with the copy. **Update velocity** uses the original source while the whole rendered range is selected. After trimming or splitting, a new graph applies to that portion of the rendered copy. Apply your changes before leaving the clip.
 
 ### Video tools in the Inspector
 

@@ -9,9 +9,10 @@ import { applyTransition, change, useEditor } from '../../stores/editor'
 import { useClock } from '../../hooks/useClock'
 import { SliderField } from '../inspector/fields'
 import { Button } from '../ui/button'
+import { Plugins } from './Plugins'
 
 type Props = { span?: MediaSpan; locked: boolean }
-const tabs = ['Video', 'Transitions', 'Filters'] as const
+const tabs = ['Video', 'Transitions', 'Filters', 'Plugins'] as const
 export function Effects({ span, locked, gpu }: Props & { gpu: boolean }) {
   const [tab, setTab] = useState<(typeof tabs)[number]>(gpu ? 'Video' : 'Transitions')
   return (
@@ -36,7 +37,7 @@ export function Effects({ span, locked, gpu }: Props & { gpu: boolean }) {
         ) : tab === 'Filters' ? (
           <Filters span={span} locked={locked} />
         ) : (
-          <VideoEffects span={span} locked={locked} />
+          <VideoEffects span={span} locked={locked} plugins={tab === 'Plugins'} />
         )}
       </div>
     </>
@@ -103,7 +104,7 @@ function Transitions({ span, locked }: Props) {
   )
 }
 const neutral = newLook()
-const defaults = (kind: VideoEffect['kind']) => ({ kind, strength: kind === 'mirror' ? 1 : 0.55 })
+const builtins = videoEffects.map((kind) => ({ kind, strength: kind === 'mirror' ? 1 : 0.55 }))
 /** Grade the source poster with the same shader as the timeline. */
 function Thumbnail({
   poster,
@@ -116,11 +117,10 @@ function Thumbnail({
 }) {
   const canvas = useRef<HTMLCanvasElement>(null)
   const [failed, setFailed] = useState(false)
-  const kind = effect?.kind
   useEffect(() => {
     setFailed(false)
-    return paintThumbnail(canvas.current!, poster, look, kind ? defaults(kind) : null, () => setFailed(true))
-  }, [poster, look, kind])
+    return paintThumbnail(canvas.current!, poster, look, effect, () => setFailed(true))
+  }, [poster, look, effect])
   return (
     <>
       <canvas
@@ -138,7 +138,7 @@ function Thumbnail({
     </>
   )
 }
-function VideoEffects({ span, locked }: Props) {
+function VideoEffects({ span, locked, plugins }: Props & { plugins: boolean }) {
   const visit = useRef(0)
   const effect = span?.clip.effect
   const put = (next: VideoEffect | null, merge?: string) =>
@@ -146,7 +146,15 @@ function VideoEffects({ span, locked }: Props) {
   return (
     <>
       <div className="row justify-between">
-        <h3>{effect ? effectNames[effect.kind] : 'Video effects'}</h3>
+        <h3>
+          {effect?.kind === 'plugin'
+            ? effect.name
+            : effect
+              ? effectNames[effect.kind]
+              : plugins
+                ? 'Effect plugins'
+                : 'Video effects'}
+        </h3>
         <Button disabled={locked || !effect} title="Remove video effect" onClick={() => put(null)}>
           <RotateCcw />
         </Button>
@@ -164,19 +172,28 @@ function VideoEffects({ span, locked }: Props) {
           change={(n) => put({ ...effect, strength: n / 100 }, 'fx' + span.clip.id + visit.current)}
         />
       )}
-      <div className="preset-grid">
-        {videoEffects.map((kind) => (
-          <button
-            key={kind}
-            disabled={!span || locked}
-            aria-pressed={effect?.kind === kind}
-            onClick={() => put(defaults(kind))}
-          >
-            <Thumbnail poster={span && media(span.asset)?.poster} effect={defaults(kind)} />
-            {effectNames[kind]}
-          </button>
-        ))}
-      </div>
+      {plugins ? (
+        <Plugins
+          render={(fx) => <Thumbnail poster={span && media(span.asset)?.poster} effect={fx} />}
+          current={effect}
+          disabled={locked || !span}
+          apply={put}
+        />
+      ) : (
+        <div className="preset-grid">
+          {builtins.map((fx) => (
+            <button
+              key={fx.kind}
+              disabled={!span || locked}
+              aria-pressed={effect?.kind === fx.kind}
+              onClick={() => put(fx)}
+            >
+              <Thumbnail poster={span && media(span.asset)?.poster} effect={fx} />
+              {effectNames[fx.kind]}
+            </button>
+          ))}
+        </div>
+      )}
       {span && <p className="hint">Choose one effect per clip. Add a filter or palette to combine them.</p>}
     </>
   )

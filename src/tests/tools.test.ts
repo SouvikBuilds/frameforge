@@ -155,7 +155,8 @@ describe('color tables', () => {
   it('reads a cube file and rejects damaged ones', () => {
     const { size, data } = parseCube(cube(3, (n) => 1 - n))
     expect(size).toBe(3)
-    expect(Array.from(data.subarray(0, 8))).toEqual([255, 255, 255, 255, 128, 255, 255, 255])
+    expect(Array.from(data.subarray(0, 8))).toEqual([1, 1, 1, 1, 0.5, 1, 1, 1])
+    expect(parseCube(cube(2, () => 0.1234)).data[0]).toBeCloseTo(0.1234, 6)
     expect(() => parseCube(cube(3).slice(0, -30))).toThrow()
     expect(() => parseCube('LUT_1D_SIZE 4')).toThrow('3D')
     expect(() => parseCube('hello')).toThrow()

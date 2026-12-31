@@ -2,7 +2,7 @@ import type { Project } from '../../types/project'
 import type { LanguageId } from '../speech/models'
 import type { Word } from '../speech/pieces'
 import type { Range } from '../timeline'
-import type { Curve } from './retime'
+import type { RampCurve } from './retime'
 
 export type CopyKind = 'background' | 'steady' | 'light' | 'reverse' | 'freeze' | 'ramp' | 'denoise'
 export type Task =
@@ -11,7 +11,15 @@ export type Task =
   /** Follows the picture at a point, given in fractions of the canvas, between two timeline times. */
   | { task: 'follow'; project: Project; from: number; to: number; x: number; y: number }
   /** Makes a changed copy of one video between two source times. */
-  | { task: 'copy'; assetId: string; from: number; to: number; how: CopyKind; curve?: Curve; temp: string }
+  | {
+      task: 'copy'
+      assetId: string
+      from: number
+      to: number
+      how: CopyKind
+      curve?: RampCurve
+      temp: string
+    }
 export type ToolJob = Task & { files: Record<string, File>; reader: MessagePort }
 /** Where somebody speaks, and the loudness of every 20 ms. */
 export type Sound = { speech: Range[]; loudness: Float32Array }

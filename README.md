@@ -19,8 +19,10 @@ The two panel icons near the top-right search button are **Show media library** 
 | Task | Where to click |
 | --- | --- |
 | [Keyframes and the graph](docs/USER_GUIDE.md#keyframes-and-movement) | Select a visual clip → **Inspector → Movement → Keyframes**. The graph appears below **Speed to next**. |
-| [Color palettes](docs/USER_GUIDE.md#color-palettes) | Left **Color** tab beside **Media**. Select a video for a palette and **Mix**, or a title or shape for individual swatches. |
-| [Filters, LUTs and color points](docs/USER_GUIDE.md#filters-and-color-points) | Left **Effects → Filters** for thumbnails. Right **Inspector → Color** for sliders, styles and **Add color point**. |
+| [Color palettes](docs/USER_GUIDE.md#color-palettes) | Left **Color** tab beside **Media**. Try **Create palette → From preview** to sample five colors. Select a video for **Mix**, or a title or shape for individual swatches. |
+| [Filters, LUTs and color points](docs/USER_GUIDE.md#filters-and-color-points) | Left **Effects → Filters** for thumbnails. Right **Inspector → Color** for quarter-step sliders, exposure, tonal ranges and **Add color point**. |
+| [Free effect packs](docs/EFFECT_PACKS.md) | Left **Effects → Plugins → Free starter pack**. Use **Import pack** to add the file. |
+| [Edit slow motion](docs/USER_GUIDE.md#edit-a-velocity-curve) | **Inspector → Speed and volume → Velocity graph**. Set point speeds from 0.25× to 4×. |
 | [Video effects and transitions](docs/USER_GUIDE.md#effects-and-transitions) | Left **Effects → Video** or **Transitions**. Transitions need two touching clips on the same track. |
 | [Resize and crop](docs/USER_GUIDE.md#resize-and-frame-a-shot) | **Preview → Resize** changes the layer. **Fit** changes the view. For video, **Inspector → Transform** includes framing and crop. |
 | [Vertical and square exports](docs/USER_GUIDE.md#set-the-shape-and-frame-rate) | Add your first shot, then choose **Inspector → Sequence → Video shape**. |
@@ -62,7 +64,7 @@ Run commands from this directory. The static site build is **npm run build:web**
 | `npm run typecheck` | Strict TypeScript |
 | `npm run lint` | Oxlint |
 | `npm test` | Timeline, tracks, migration, history, mixer and layout unit tests |
-| `npm run test:e2e` | 21 Playwright suites in installed Chrome, listed in `e2e/all.mjs`, with independently decoded exports. Run a full build first |
+| `npm run test:e2e` | 22 Playwright suites in installed Chrome, listed in `e2e/all.mjs`, with independently decoded exports. Run a full build first |
 | `npm run test:browser-page` | Generate an isolated test page in .test-results after a full build |
 | `npm run test:outputs` | Compare the saved verification files with the programmatically generated source |
 

@@ -2,6 +2,7 @@ import { useRef } from 'react'
 import { ChevronLeft, ChevronRight, Circle, Crosshair, Diamond, Trash2, Wand2 } from 'lucide-react'
 import { change, copyClip, evenOut, followObject, removeLight, useEditor } from '../../stores/editor'
 import { media } from '../../engine/media/library'
+import { gradientId } from '../../config/palettes'
 import { styles } from '../../engine/renderer/resources'
 import { useClock } from '../../hooks/useClock'
 import { player } from '../../engine/playback/player'
@@ -31,6 +32,7 @@ import {
 } from '../../types/project'
 import { Button } from '../ui/button'
 import { Graph } from './Graph'
+import { VelocityEditor } from './Velocity'
 import { NumberField, SliderField } from './fields'
 
 const shapeNames: Record<Mask['shape'], string> = {
@@ -120,6 +122,7 @@ export function MaskPanel({ clip, locked }: { clip: Clip; locked: boolean }) {
 }
 export function StyleField({ id, look, locked }: { id: string; look: Look; locked: boolean }) {
   const visit = useRef(0)
+  const custom = useEditor((s) => s.history.project.palettes)
   const tables = useEditor((s) => s.history.project.assets).filter((a) => a.kind === 'lut')
   return (
     <>
@@ -132,6 +135,18 @@ export function StyleField({ id, look, locked }: { id: string; look: Look; locke
           onChange={(e) => change((p) => setLook(p, id, { lut: e.target.value || null }))}
         >
           <option value="">None</option>
+          {look.lut?.startsWith('gradient:') && !custom?.some((p) => gradientId(p.stops) === look.lut) && (
+            <option value={look.lut}>Custom palette</option>
+          )}
+          {!!custom?.length && (
+            <optgroup label="Project palettes">
+              {custom.map(({ name, stops }, i) => (
+                <option key={i} value={gradientId(stops)}>
+                  {name}
+                </option>
+              ))}
+            </optgroup>
+          )}
           <optgroup label="Included">
             {Object.entries(styles).map(([key, { name }]) => (
               <option key={key} value={key}>
@@ -253,7 +268,7 @@ function VolumePoints({ clip, locked }: { clip: Clip | AudioClip; locked: boolea
     </>
   )
 }
-export function RetimeTools({ locked }: { locked: boolean }) {
+export function RetimeTools({ clip, locked }: { clip: Clip | AudioClip; locked: boolean }) {
   return (
     <>
       <div className="field">
@@ -272,6 +287,7 @@ export function RetimeTools({ locked }: { locked: boolean }) {
           ))}
         </select>
       </div>
+      <VelocityEditor clip={clip} locked={locked} />
       <Button size="md" variant="outline" disabled={locked} onClick={() => copyClip('reverse')}>
         Play backwards
       </Button>

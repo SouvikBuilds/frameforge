@@ -1,3 +1,4 @@
+import { isPlain } from '../engine/renderer/grade'
 import { describe, expect, it } from 'vitest'
 import { clipMoves, looks, nameOf, titleMoves } from '../config/effects'
 import { edit, history, travel } from '../engine/history'
@@ -10,6 +11,8 @@ import {
   poseAt,
   setAllLooks,
   setLook,
+  setColor,
+  lookAt,
   setMotion,
   setTrack,
   split,
@@ -97,5 +100,59 @@ describe('movement', () => {
     expect(animate(title, 0, 4 * US).words).toBe(0)
     expect(animate(title, US, 4 * US)).toMatchObject({ words: 0.5, opacity: 1 })
     expect(animate(title, 2 * US, 4 * US).words).toBe(1)
+  })
+})
+
+describe('precision grading', () => {
+  it('retains quarter steps across animated points and project restores', () => {
+    const { p, a } = scene()
+    const start = {
+      brightness: 0.0025,
+      contrast: -0.005,
+      exposure: 0.05,
+      shadows: 0.2,
+      highlights: -0.12,
+      midtones: 0.05,
+      tint: 0.25,
+    }
+    setLook(p, a, start)
+    setColor(p, a, 0, {})
+    setColor(p, a, 2 * US, {
+      brightness: 0.0075,
+      contrast: 0,
+      exposure: 0.15,
+      shadows: 0.4,
+      midtones: 0.15,
+      highlights: -0.04,
+      tint: -0.25,
+    })
+    const clip = clipOf(readProject(JSON.parse(JSON.stringify(p))), a)
+    expect(lookAt(clip, 0)).toMatchObject(start)
+    const middle = lookAt(clip, US)
+    for (const [k, v] of Object.entries({
+      brightness: 0.005,
+      contrast: -0.0025,
+      exposure: 0.1,
+      shadows: 0.3,
+      midtones: 0.1,
+      highlights: -0.08,
+      tint: 0,
+    }))
+      expect(middle[k as keyof typeof start]).toBeCloseTo(v, 7)
+    setColor(p, a, 2 * US, null)
+    setColor(p, a, 0, null)
+    expect(clipOf(p, a).look).toMatchObject(start)
+    setLook(p, a, { exposure: 3.1 })
+    expect(() => readProject(p)).toThrow()
+  })
+  it('matches each preset after reopening and resets the added controls', () => {
+    const { p, a } = scene()
+    for (const [label, look] of Object.entries(looks)) {
+      setLook(p, a, look)
+      expect(nameOf(looks, clipOf(readProject(p), a).look)).toBe(label)
+    }
+    expect(isPlain(looks.None!)).toBe(true)
+    for (const key of ['exposure', 'tint', 'shadows', 'midtones', 'highlights'])
+      expect(isPlain({ ...looks.None!, [key]: 0.0025 })).toBe(false)
   })
 })

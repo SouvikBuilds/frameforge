@@ -381,3 +381,20 @@ New folder. No existing project was changed. The plan and module boundaries are 
 ### Next milestone
 
 The user deploys on Vercel. Afterwards check quotes, subtitles and an export on the live address. Phase 8 cloud work needs an explicit request.
+
+## Precision grading, palettes, velocity curves and effect packs
+
+* Schema 13 adds exposure, shadows, midtones, highlights and tint to clip looks and color points. Older projects migrate with zeroes and keep their effects. The new fixture is `project-v12.json`. First save retains the previous record under `before-schema-13:<id>`.
+* Color controls support typed values, keyboard steps and Shift-drag. Brightness and contrast step by 0.25 on the displayed scale and exposure by 0.05 EV. The renderer uses linear-light exposure, luma-weighted tonal ranges and half-float LUT textures. The source and output remain SDR.
+* Added 12 filters and 12 palettes for 25 filters plus None and 21 built-in palettes. **Color → Create palette** samples the rendered preview or starts from the current palette. Five editable colors can be reversed and saved in the project. Applied colors survive removing the swatch set.
+* The velocity graph supports 2–24 points, 0.25×–4× speed multipliers, numeric edits, dragging, keyboard control, smooth or linear interpolation, duration estimates and editing a saved curve. Rendering uses the existing local copy workflow. Reopening a complete ramp uses its original asset. A partial trim starts a new curve on the trimmed media. This can re-encode video, repeat frames and shorten adjacent transitions.
+* Added local data-only [effect packs](docs/EFFECT_PACKS.md) with a downloadable starter pack, import, thumbnails, amount, uninstall and shareable files. The installed library stays in browser storage. Applied effects remain embedded in projects. Native Adobe plugins are unsupported.
+* Typecheck, lint, all 183 unit tests and both builds passed. Added `e2e/precision.mjs`. The 22 Playwright suites could not start here because the sandbox aborted Chrome processes and refused localhost listeners. Rerun them in an environment that permits these operations.
+* An isolated Safari test of the portable build exercised decimal inputs, undo/redo, exposure, palette sampling and editing, mix, filter and pack operations, velocity keys, point insertion/deletion, curve application and re-edit, save, reload, pack and palette removal, and MP4 export. Safari sometimes displayed a black first frame until stepping forward and back. Chrome remains the target.
+* FFmpeg decoded two 320×180 H.264/AAC exports. A 2-second 24 fps source ramped linearly from 1× to 0.5× and back produced 67 frames. The decoded tones remained at 500 and 1000 Hz. Source indices estimated from gray levels were within one frame of the integrated curve. The custom 25% gradient mix differed from the reference calculation by a mean 0.91 RGB levels out of 255. These checks use synthetic material. No deployment was performed.
+
+### Chrome pointer checks
+
+* A fast diagonal drag could stop early when the release reached the graph outside the handle. The graph now tracks the initiating pointer and uses its release coordinates. A stationary click still selects without moving a point.
+* In a separate Chrome test project, the rebuilt portable editor moved the middle point from 50% at 1× to 64.88% at 0.5×, then to 34.96% at 1.98× and back. A fresh single-drag test checked all three points at release, after rendering a smooth ramp and after saving and reloading. All matched, with the endpoints at 0% and 100% at 1×. The 2.00 s source yielded a timeline duration of 2 s and 22 frames at 24 fps.
+* Ordinary brightness and contrast drags changed values in Chrome. Three separate handler tests with simulated movement checked Shift increments, bounds and release for brightness, contrast and exposure. A full native Shift-drag remains unverified. Extended `e2e/precision.mjs` to check fine dragging and both axes of graph movement. Type checking, lint, 183 unit tests and both builds passed. Playwright still could not launch Chrome or bind localhost in the sandbox.

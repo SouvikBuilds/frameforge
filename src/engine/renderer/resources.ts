@@ -3,8 +3,8 @@ import { palettes } from '../../config/palettes'
 /** Pictures and color tables by asset ID. The page and the export worker each fill their own. */
 export const pictures = new Map<string, ImageBitmap>()
 export const tables = new Map<string, Table>()
-/** Red changes fastest. Values are RGBA bytes. */
-export type Table = { size: number; data: Uint8Array }
+/** Red changes fastest. Keep fractional RGBA values through 3D interpolation. */
+export type Table = { size: number; data: Float32Array }
 
 /** Reads a 3D table in the .cube format. */
 export function parseCube(text: string): Table {
@@ -27,11 +27,11 @@ export function parseCube(text: string): Table {
   if (!Number.isInteger(size) || size < 2 || size > 65) throw Error('This color table has no usable size.')
   if (values.length !== 3 * size ** 3 || values.some((v) => !Number.isFinite(v)))
     throw Error('This color table is incomplete.')
-  if (low.some((v) => v !== 0) || high.some((v) => v !== 1))
+  if (low.length !== 3 || high.length !== 3 || low.some((v) => v !== 0) || high.some((v) => v !== 1))
     throw Error('Color tables for camera log input ranges are not supported.')
-  const data = new Uint8Array(4 * size ** 3).fill(255)
+  const data = new Float32Array(4 * size ** 3).fill(1)
   values.forEach((v, i) => {
-    data[4 * Math.floor(i / 3) + (i % 3)] = Math.round(255 * Math.min(1, Math.max(0, v)))
+    data[4 * Math.floor(i / 3) + (i % 3)] = Math.min(1, Math.max(0, v))
   })
   return { size, data }
 }
@@ -99,12 +99,12 @@ function build(id: string): Table | undefined {
   const style = styles[id]
   if (!style) return
   const size = 25,
-    data = new Uint8Array(4 * size ** 3).fill(255)
+    data = new Float32Array(4 * size ** 3).fill(1)
   for (let i = 0; i < size ** 3; i++) {
     const at = [i % size, Math.floor(i / size) % size, Math.floor(i / size ** 2)]
     style
       .apply(at.map((n) => n / (size - 1)) as Color)
-      .forEach((v, k) => (data[4 * i + k] = Math.round(255 * Math.min(1, Math.max(0, v)))))
+      .forEach((v, k) => (data[4 * i + k] = Math.min(1, Math.max(0, v))))
   }
   return { size, data }
 }

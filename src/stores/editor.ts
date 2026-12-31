@@ -51,7 +51,7 @@ import type { Word } from '../engine/speech/pieces'
 import { quoteTitle, type Quote } from '../engine/media/quotes'
 import { player } from '../engine/playback/player'
 import { soundOnly } from '../engine/tools/client'
-import { warp, type Curve } from '../engine/tools/retime'
+import { appliedRamp, warp, velocityPreset, type RampCurve } from '../engine/tools/retime'
 import type { CopyKind, Task, ToolResult } from '../engine/tools/job'
 
 type Editor = {
@@ -296,7 +296,7 @@ const copies: Record<CopyKind, { title: string; suffix: string; ask: string }> =
   ramp: {
     title: 'Gradual speed',
     suffix: ' (gradual speed)',
-    ask: 'The speed changes smoothly between half and double speed. The clip gets another length, and later video clips on this track move with it. Transitions beside this clip may need to be added again.',
+    ask: 'Render the velocity curve into a new local copy. The original stays in Media. Later video clips on this track move with the new duration. Adjacent transitions may need to be added again.',
   },
   denoise: {
     title: 'Remove noise',
@@ -326,7 +326,7 @@ function copyRange(how: CopyKind, span: SourceSpan, playhead: number) {
   return { from: span.sourceIn, to: span.sourceOut }
 }
 /** Makes a changed copy of the selected clip, or a light copy of its file. */
-export function copyClip(how: CopyKind, curve?: Curve) {
+export function copyClip(how: CopyKind, curve?: RampCurve) {
   const span = selectedSpan()
   if (!span || span.kind === 'title') return
   const { clip, asset } = span
@@ -338,15 +338,28 @@ export function copyClip(how: CopyKind, curve?: Curve) {
   }
   const temp = outputName(uid())
   const whole = how === 'light'
-  const { from, to } = copyRange(how, span, playhead)
+  const existing = how === 'ramp' ? appliedRamp(clip, asset) : undefined
+  const source = existing ? state().history.project.assets.find((a) => a.id === existing.sourceId)! : asset
+  const { from, to } = existing
+    ? { from: existing.fromUs, to: existing.toUs }
+    : copyRange(how, span, playhead)
+  const velocity = typeof curve === 'object' ? curve : velocityPreset(curve ?? 'up')
   const { title, suffix, ask } = copies[how]
   start({
     title,
     ask,
-    task: { task: 'copy', assetId: asset.id, from, to, how, curve, temp },
+    task: {
+      task: 'copy',
+      assetId: source.id,
+      from,
+      to,
+      how,
+      curve: how === 'ramp' ? velocity : undefined,
+      temp,
+    },
     done: async (result) => {
       if (!('copy' in result)) return
-      const file = fileOf(result, asset.name.replace(/\.[^.]+$/, '') + suffix)
+      const file = fileOf(result, source.name.replace(/\.[^.]+$/, '') + suffix)
       try {
         if (whole) {
           await keepLight(asset, file)
@@ -359,7 +372,12 @@ export function copyClip(how: CopyKind, curve?: Curve) {
         const next = edit(state().history, (p) => {
           if (how === 'reverse') replaceReversed(p, id, made.asset, to)
           else if (how === 'ramp')
-            replaceRamped(p, id, made.asset, warp(curve ?? 'up', (to - from) / US).total * US)
+            replaceRamped(p, id, made.asset, warp(velocity, (to - from) / US).total * US, {
+              sourceId: source.id,
+              fromUs: from,
+              toUs: to,
+              curve: velocity,
+            })
           else if (how === 'freeze')
             id = insertFreeze(p, id, playhead - span.start, made.asset, frameUs(2 * fps, fps))
           else replaceSource(p, id, made.asset, from)

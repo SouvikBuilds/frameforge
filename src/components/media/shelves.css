@@ -287,3 +287,49 @@ button.swatch-row:hover:enabled {
     gap: 2px;
   }
 }
+.shelf h3,
+.plugin-pack button {
+  overflow-wrap: anywhere;
+}
+.plugin-pack h3 {
+  flex: 1;
+}
+.plugin-pack {
+  padding-top: 8px;
+  border-top: var(--rule);
+}
+.shelf [role='alert'] {
+  color: #ffad9c;
+  margin: 8px 0;
+}
+.palette-entry {
+  gap: 2px;
+}
+.palette-entry .swatch-row {
+  min-width: 0;
+}
+.palette-entry .swatch-row > span:first-child {
+  overflow-wrap: anywhere;
+}
+.palette-entry .stripe {
+  min-width: 45%;
+}
+.builder input:not([type='color']) {
+  width: 100%;
+  background: #25272e;
+  border-radius: 4px;
+  padding: 6px;
+  margin-bottom: 4px;
+}
+.custom-stops {
+  display: flex;
+  margin: 5px 0;
+  gap: 3px;
+}
+.custom-stops input {
+  flex: 1;
+  min-width: 0;
+  width: 20%;
+  height: 36px;
+  cursor: pointer;
+}

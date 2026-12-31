@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { gradientPattern } from '../config/palettes'
 import { soundIds, soundRate, sounds } from '../config/sounds'
 import { fontIds } from '../config/fonts'
 
@@ -29,9 +30,39 @@ const pictureInfo = {
   codec: label,
   audio: audioInfo.nullable(),
 }
-const videoAssetSchema = z.strictObject({ kind: z.literal('video'), ...fileHeader, ...pictureInfo })
+// Source fractions are normalized to the range that was rendered, independent of timeline speed.
+export const velocitySchema = z.strictObject({
+  interpolation: z.enum(['smooth', 'linear']),
+  points: z
+    .array(z.strictObject({ at: z.number().min(0).max(1), speed: z.number().min(0.25).max(4) }))
+    .min(2)
+    .max(24)
+    .refine(
+      (points) =>
+        points[0]?.at === 0 &&
+        points.at(-1)?.at === 1 &&
+        points.every((p, i) => !i || p.at - points[i - 1]!.at >= 0.0099999),
+      'Invalid velocity points',
+    ),
+})
+export type Velocity = z.infer<typeof velocitySchema>
+const rampSchema = z.strictObject({
+  sourceId: id,
+  fromUs: time,
+  toUs: time,
+  usedUs: time.positive(),
+  curve: velocitySchema,
+})
+export type Ramp = z.infer<typeof rampSchema>
+const videoAssetSchema = z.strictObject({
+  ramp: rampSchema.optional(),
+  kind: z.literal('video'),
+  ...fileHeader,
+  ...pictureInfo,
+})
 const audioAssetSchema = z.strictObject({
   kind: z.literal('audio'),
+  ramp: rampSchema.optional(),
   ...fileHeader,
   audio: audioInfo,
   sfx: z.enum(soundIds).optional(),
@@ -115,7 +146,17 @@ const motionSchema = z.union([steadySchema, keysSchema]).nullable()
 const originalTransitions = ['dissolve', 'black', 'white', 'wipe', 'push', 'zoom', 'circle'] as const
 export const transitions = [...originalTransitions, 'blinds', 'split', 'diagonal'] as const
 export const videoEffects = ['pixelate', 'split-rgb', 'grain', 'mirror', 'soft-focus'] as const
-const effectSchema = z.strictObject({ kind: z.enum(videoEffects), strength: fraction })
+const builtinEffectSchema = z.strictObject({ kind: z.enum(videoEffects), strength: fraction })
+// Pack effects are data. A bounded 3×3 convolution and an RGB transform run in our own shader.
+const coefficient = z.number().min(-16).max(16)
+export const pluginSchema = z.strictObject({
+  kind: z.literal('plugin'),
+  name: label.max(40),
+  strength: fraction,
+  matrix: z.array(coefficient).length(12),
+  kernel: z.array(coefficient).length(9).optional(),
+})
+const effectSchema = z.discriminatedUnion('kind', [builtinEffectSchema, pluginSchema])
 export const blends = [
   'normal',
   'multiply',
@@ -245,11 +286,26 @@ const pacedAudioTrackSchema = z.strictObject({ ...audioTrack, clips: z.array(pac
 // Before schema 9 clips had no speed or volume.
 const oldAudioTrackSchema = z.strictObject({ ...audioTrack, clips: z.array(z.strictObject(oldAudioClip)) })
 /** Color tables are an imported file, by asset ID, or one that ships with the editor. */
-const lookSchema = z.strictObject({
+const oldLookSchema = z.strictObject({
   ...flatLookSchema.shape,
   lut: z.union([id, z.string().regex(/^style:[a-z-]{1,40}$/)]).nullable(),
   lutAmount: fraction,
 })
+export const neutralGrade = { exposure: 0, shadows: 0, midtones: 0, highlights: 0, tint: 0 }
+const gradeFields = {
+  exposure: z.number().min(-3).max(3),
+  shadows: amount,
+  midtones: amount,
+  highlights: amount,
+  tint: amount,
+}
+const lookSchema = z.strictObject({
+  ...flatLookSchema.shape,
+  ...gradeFields,
+  lut: oldLookSchema.shape.lut.or(z.string().regex(gradientPattern)),
+  lutAmount: fraction,
+})
+export const toneKeys = lookSchema.omit({ lut: true, lutAmount: true }).keyof().options
 export const maskShapes = ['rectangle', 'ellipse', 'heart', 'star', 'diamond'] as const
 // The centre and size are fractions of the picture, so a mask follows its clip.
 const maskSchema = z.strictObject({
@@ -283,20 +339,30 @@ const soundFields = {
 const maskedClipSchema = z.strictObject({
   ...pacedClipSchema.shape,
   ...soundFields,
-  look: lookSchema,
+  look: oldLookSchema,
   mask: maskSchema.nullable(),
 })
 /** Colors at times from the start of the clip. They change evenly between them and replace those of the look. */
+const colorTime = z.int().min(-maxTime).max(maxTime)
 const colorsSchema = z
-  .array(z.strictObject({ ...flatLookSchema.shape, at: z.int().min(-maxTime).max(maxTime) }))
+  .array(z.strictObject({ ...flatLookSchema.shape, ...gradeFields, at: colorTime }))
   .max(1000)
   .refine((list) => list.every((p, i) => !i || p.at > list[i - 1]!.at), 'Color points must be in order')
-const colorClipSchema = z.strictObject({ ...maskedClipSchema.shape, colors: colorsSchema })
-const clipSchema = z.strictObject({
+const colorClipSchema = z.strictObject({
+  ...maskedClipSchema.shape,
+  colors: z.array(z.strictObject({ ...flatLookSchema.shape, at: colorTime })).max(1000),
+})
+const oldEffectClipSchema = z.strictObject({
   ...colorClipSchema.shape,
   dissolve: z
     .strictObject({ fromId: id, us: z.int().positive().max(20_000_000), kind: z.enum(transitions) })
     .nullable(),
+  effect: builtinEffectSchema.nullable(),
+})
+const clipSchema = z.strictObject({
+  ...oldEffectClipSchema.shape,
+  look: lookSchema,
+  colors: colorsSchema,
   effect: effectSchema.nullable(),
 })
 const audioClipSchema = z.strictObject({ ...pacedAudioClipSchema.shape, ...soundFields })
@@ -328,7 +394,11 @@ const header = {
 const oldAssets = z.array(oldAssetSchema).max(2000)
 const schema = z
   .strictObject({
-    schemaVersion: z.literal(12),
+    schemaVersion: z.literal(13),
+    palettes: z
+      .array(z.strictObject({ name: label.max(24), stops: z.array(color).length(5) }))
+      .max(64)
+      .optional(),
     ...header,
     assets: z.array(assetSchema).max(2000),
     sequence: z.strictObject({
@@ -345,6 +415,18 @@ const schema = z
     const fail = (message: string) => ctx.addIssue({ code: 'custom', message })
     const assets = new Map(p.assets.map((a) => [a.id, a]))
     for (const asset of p.assets) {
+      if ('ramp' in asset && asset.ramp) {
+        const { sourceId, fromUs, toUs, usedUs } = asset.ramp
+        const source = assets.get(sourceId)
+        if (
+          sourceId === asset.id ||
+          source?.kind !== asset.kind ||
+          fromUs >= toUs ||
+          toUs > source.duration ||
+          usedUs > asset.duration
+        )
+          fail('Invalid velocity source')
+      }
       if (asset.kind !== 'audio' || !asset.sfx) continue
       const { seconds } = sounds[asset.sfx]
       if (
@@ -384,6 +466,7 @@ const schema = z
           'look' in c &&
           c.look.lut &&
           !c.look.lut.startsWith('style:') &&
+          !gradientPattern.test(c.look.lut) &&
           assets.get(c.look.lut)?.kind !== 'lut'
         )
           fail('Missing color table')
@@ -685,7 +768,26 @@ function upgrade11(value: unknown) {
   )
   return { ...old, schemaVersion: 12, sequence: { ...old.sequence, tracks } }
 }
-export const schemaVersion = 12
+// Schema 13 adds tonal ranges, tint, linear exposure and embedded effect plugins.
+function upgrade12(value: unknown) {
+  const video = z.strictObject({ ...oldVideoTrack, clips: z.array(oldEffectClipSchema) })
+  const track = z.discriminatedUnion('type', [video, titleTrackSchema, audioTrackSchema])
+  const old = z
+    .object({ sequence: z.object({ tracks: z.array(track) }).loose() })
+    .loose()
+    .parse(value)
+  const tracks = old.sequence.tracks.map((t) => {
+    if (t.type !== 'video') return t
+    const clips = t.clips.map((c) => ({
+      ...c,
+      look: { ...c.look, ...neutralGrade },
+      colors: c.colors.map((point) => ({ ...point, ...neutralGrade })),
+    }))
+    return { ...t, clips }
+  })
+  return { ...old, schemaVersion: 13, sequence: { ...old.sequence, tracks } }
+}
+export const schemaVersion = 13
 export const versionOf = (value: unknown) => z.object({ schemaVersion: z.int() }).parse(value).schemaVersion
 export function readProject(value: unknown): Project {
   const version = versionOf(value)
@@ -703,6 +805,7 @@ export function readProject(value: unknown): Project {
   if (version < 10) current = upgrade9(current)
   if (version < 11) current = upgrade10(current)
   if (version < 12) current = upgrade11(current)
+  if (version < 13) current = upgrade12(current)
   return schema.parse(current)
 }
 export const uid = () => crypto.randomUUID()

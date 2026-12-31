@@ -11,6 +11,7 @@ import type {
   Motion,
   Pose,
   Project,
+  Ramp,
   Title,
   TitleClip,
   TitleTrack,
@@ -31,8 +32,9 @@ import {
   newTrack,
   newVisual,
   uid,
+  toneKeys as tones,
 } from '../../types/project'
-import { newLook } from '../../config/effects'
+import { newLook, tonesOf } from '../../config/effects'
 
 export const US = 1_000_000
 export const frameUs = (frame: number, fps: number) => Math.round((frame * US) / fps)
@@ -659,7 +661,6 @@ export function setLook(p: Project, id: string, patch: Partial<Look>) {
   const at = editableVideo(p, id)
   if (at) Object.assign(at.clip.look, patch)
 }
-const tones = ['brightness', 'contrast', 'saturation', 'warmth', 'fade', 'vignette'] as const
 export type Tones = Pick<Look, (typeof tones)[number]>
 /** Colors of a clip at a timeline time. The first and last points hold outside. */
 export function lookAt({ look, colors, startUs }: Clip, t: number): Look {
@@ -691,8 +692,7 @@ export function setColor(p: Project, id: string, at: number, patch: Partial<Tone
   }
   if (current) Object.assign(current, patch)
   else {
-    const { brightness, contrast, saturation, warmth, fade, vignette } = shown
-    const point = { brightness, contrast, saturation, warmth, fade, vignette, ...patch, at: Math.round(at) }
+    const point = { ...tonesOf(shown), ...patch, at: Math.round(at) }
     clip.colors = [...clip.colors, point].sort((a, b) => a.at - b.at)
   }
 }
@@ -819,7 +819,13 @@ export function replaceReversed(p: Project, id: string, asset: Asset, end: numbe
   Object.assign(clip, { assetId: asset.id, inUs, outUs })
 }
 /** Plays a copy with changing speed, which has another length. Later video clips close up or make room. */
-export function replaceRamped(p: Project, id: string, asset: Asset, lengthUs: number) {
+export function replaceRamped(
+  p: Project,
+  id: string,
+  asset: Asset,
+  lengthUs: number,
+  recipe?: Omit<Ramp, 'usedUs'>,
+) {
   const { clip, track, index, clips } = replaceable(p, id)
   const before = duration(clip),
     wanted = lengthUs / clip.speed
@@ -833,7 +839,9 @@ export function replaceRamped(p: Project, id: string, asset: Asset, lengthUs: nu
     throw Error('The clip would run into the next one. Move that clip first.')
   const outUs = Math.round(after * clip.speed)
   if (outUs > asset.duration) throw Error('The new clip is too short.')
-  p.assets.push(asset)
+  if (recipe && (asset.kind === 'audio' || asset.kind === 'video'))
+    p.assets.push({ ...asset, ramp: { ...recipe, usedUs: outUs } })
+  else p.assets.push(asset)
   const scale = after / before
   scaleTimes(clip, scale)
   Object.assign(clip, { assetId: asset.id, inUs: 0, outUs, durationUs: after })

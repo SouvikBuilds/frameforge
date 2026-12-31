@@ -24,7 +24,7 @@ import {
 } from 'lucide-react'
 import { Button } from '../ui/button'
 import { Graph } from './Graph'
-import { Field, NumberField, SliderField } from './fields'
+import { Field, GradeField, NumberField, SliderField } from './fields'
 import {
   FollowPanel,
   GraphicPanel,
@@ -456,7 +456,7 @@ function PacePanel({ clip, sound, locked }: PaceProps) {
         value={clip.speed * 100}
         commit={(n) => set(n / 100)}
       />
-      <RetimeTools locked={locked} />
+      <RetimeTools clip={clip} locked={locked} />
       {sound && (
         <SliderField
           label="Clip volume"
@@ -554,8 +554,13 @@ type TitleProps = { span: TitleSpan; canvas: Project['canvas']; locked: boolean 
 const sliders = [
   ['brightness', 'Brightness', -100],
   ['contrast', 'Contrast', -100],
+  ['exposure', 'Exposure (EV)', -3],
+  ['shadows', 'Shadows', -100],
+  ['midtones', 'Midtones', -100],
+  ['highlights', 'Highlights', -100],
   ['saturation', 'Saturation', -100],
   ['warmth', 'Warmth', -100],
+  ['tint', 'Tint', -100],
   ['fade', 'Fade', 0],
   ['vignette', 'Vignette', 0],
 ] as const
@@ -606,18 +611,27 @@ function LookPanel({ clip, locked }: { clip: Clip; locked: boolean }) {
         </select>
       </div>
       <StyleField id={id} look={look} locked={locked} />
+      <p className="hint">
+        Type a value or use the arrow keys. Hold Shift while dragging for fine adjustments.
+      </p>
       {sliders.map(([key, label, min]) => (
-        <SliderField
+        <GradeField
           key={key}
           label={label}
           min={min}
-          max={100}
+          max={key === 'exposure' ? 3 : 100}
+          step={key === 'exposure' ? 0.05 : 0.25}
           disabled={off}
-          value={look[key] * 100}
+          value={key === 'exposure' ? look[key] : look[key] * 100}
           begin={() => {
             visit.current = Date.now()
           }}
-          change={(n) => put({ [key]: n / 100 }, key + id + local + visit.current)}
+          change={(n) =>
+            put(
+              { [key]: key === 'exposure' ? n : n / 100 },
+              key + id + (colors.length ? local : '') + visit.current,
+            )
+          }
         />
       ))}
       <PointRow

@@ -15,6 +15,7 @@ const suites = [
   'quotes',
   'effects',
   'library',
+  'precision',
   'keyframes',
   'blend',
   'speed',

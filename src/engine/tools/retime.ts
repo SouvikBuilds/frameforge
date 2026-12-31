@@ -1,3 +1,4 @@
+import type { Velocity, Clip, AudioClip, Asset } from '../../types/project'
 /** Speed changes inside one clip, between half and double speed. */
 export const curves = {
   up: 'Slow to fast',
@@ -6,20 +7,77 @@ export const curves = {
   rush: 'Fast in the middle',
 } as const
 export type Curve = keyof typeof curves
-const smooth = (n: number) => n * n * (3 - 2 * n)
-/** Part of the way from slow (0) to fast (1) at a part of the source. */
-const shape: Record<Curve, (u: number) => number> = {
-  up: smooth,
-  down: (u) => 1 - smooth(u),
-  hero: (u) => smooth(Math.min(1, Math.abs(2 * u - 1) * 1.5)),
-  rush: (u) => 1 - smooth(Math.min(1, Math.abs(2 * u - 1) * 1.5)),
+
+export type RampCurve = Curve | Velocity
+/** Re-edit the source only while the entire rendered range is still selected. */
+export function appliedRamp(clip: Clip | AudioClip, asset?: Asset) {
+  if (
+    asset &&
+    asset.id === clip.assetId &&
+    'ramp' in asset &&
+    clip.inUs === 0 &&
+    asset.ramp?.usedUs === clip.outUs
+  )
+    return asset.ramp
+}
+export function velocityPreset(curve: Curve | 'flat'): Velocity {
+  const points = (values: [number, number][]): Velocity => ({
+    interpolation: 'smooth',
+    points: values.map(([at, speed]) => ({ at, speed })),
+  })
+  switch (curve) {
+    case 'up':
+      return points([
+        [0, 0.5],
+        [1, 2],
+      ])
+    case 'down':
+      return points([
+        [0, 2],
+        [1, 0.5],
+      ])
+    case 'hero':
+      return points([
+        [0, 2],
+        [1 / 6, 2],
+        [0.5, 0.5],
+        [5 / 6, 2],
+        [1, 2],
+      ])
+    case 'rush':
+      return points([
+        [0, 0.5],
+        [1 / 6, 0.5],
+        [0.5, 2],
+        [5 / 6, 0.5],
+        [1, 0.5],
+      ])
+    case 'flat':
+      return points([
+        [0, 1],
+        [0.5, 1],
+        [1, 1],
+      ])
+  }
+}
+/** Smooth ramps interpolate in octaves. Linear ramps interpolate actual speed. */
+export function velocityAt({ points, interpolation }: Velocity, u: number) {
+  const next = points.findIndex((p) => p.at > u)
+  if (next === -1) return points.at(-1)!.speed
+  if (!next) return points[0]!.speed
+  const a = points[next - 1]!,
+    b = points[next]!
+  const t = (u - a.at) / (b.at - a.at)
+  if (interpolation === 'linear') return a.speed + (b.speed - a.speed) * t
+  return a.speed * (b.speed / a.speed) ** (t * t * (3 - 2 * t))
 }
 const steps = 2000
 /** Relates times in the source to times in the result. Both start at zero. */
-export function warp(curve: Curve, length: number) {
+export function warp(curve: RampCurve, length: number) {
+  const velocity = typeof curve === 'string' ? velocityPreset(curve) : curve
   const out = new Float64Array(steps + 1)
   for (let i = 0; i < steps; i++) {
-    const speed = 0.5 * 4 ** shape[curve]((i + 0.5) / steps)
+    const speed = velocityAt(velocity, (i + 0.5) / steps)
     out[i + 1] = out[i]! + length / steps / speed
   }
   const total = out[steps]!

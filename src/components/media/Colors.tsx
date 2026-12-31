@@ -1,13 +1,25 @@
 import { useRef, useState } from 'react'
-import { Check, RotateCcw } from 'lucide-react'
-import { palettes } from '../../config/palettes'
+import { ArrowLeftRight, Check, Pipette, Plus, RotateCcw, Trash2 } from 'lucide-react'
+import { palettes, paletteGroups, gradientColors, gradientId } from '../../config/palettes'
 import { setLook, setTitle, type Span } from '../../engine/timeline'
-import { change } from '../../stores/editor'
+import { change, explain, notify, useEditor } from '../../stores/editor'
+import { player } from '../../engine/playback/player'
 import { Button } from '../ui/button'
 import { SliderField } from '../inspector/fields'
 
 type Channel = 'color' | 'outlineColor' | 'boxColor'
 export function Colors({ span, locked, gpu }: { span?: Span; locked: boolean; gpu: boolean }) {
+  const custom = useEditor((s) => s.history.project.palettes)
+  const projectId = useEditor((s) => s.history.project.id)
+  const groups = [
+    ...(custom?.length
+      ? [{ group: 'Project', items: custom.map((p) => ({ ...p, id: gradientId(p.stops) })) }]
+      : []),
+    ...paletteGroups.map((group) => ({
+      group,
+      items: palettes.filter((p) => p.group === group).map((p) => ({ ...p, id: 'style:' + p.id })),
+    })),
+  ]
   const [target, setTarget] = useState<Channel>('color')
   const visit = useRef(0)
   const video = span?.kind === 'media' ? span.clip : undefined
@@ -75,52 +87,159 @@ export function Colors({ span, locked, gpu }: { span?: Span; locked: boolean; gp
           }
         />
       )}
-      {(['Warm', 'Cool', 'Graphic'] as const).map((group) => (
+      <PaletteBuilder key={projectId} current={look?.lut} />
+      {groups.map(({ group, items }) => (
         <section className="palette-panel" key={group} aria-label={group + ' palettes'}>
           <h4>{group}</h4>
-          {palettes
-            .filter((p) => p.group === group)
-            .map(({ name, id, stops }) => {
-              const selected = look?.lut === 'style:' + id
-              return title ? (
-                <div key={id} className="swatch-row">
-                  <span>{name}</span>
-                  <div className="stripe">
-                    {stops.map((color) => (
-                      <button
-                        key={color}
-                        title={color}
-                        aria-label={name + ' ' + color}
-                        aria-pressed={title.title[channel] === color}
-                        disabled={locked}
-                        style={{ background: color }}
-                        onClick={() => paint(color)}
-                      />
-                    ))}
+          {items.map(({ name, id, stops }, index) => {
+            const selected = look?.lut === id
+            return (
+              <div className="row palette-entry" key={id + index}>
+                {title ? (
+                  <div className="swatch-row">
+                    <span>{name}</span>
+                    <div className="stripe">
+                      {stops.map((color, i) => (
+                        <button
+                          key={i}
+                          title={color}
+                          aria-label={name + ' ' + color}
+                          aria-pressed={title.title[channel] === color}
+                          disabled={locked}
+                          style={{ background: color }}
+                          onClick={() => paint(color)}
+                        />
+                      ))}
+                    </div>
                   </div>
-                </div>
-              ) : (
-                <button
-                  key={id}
-                  className="swatch-row"
-                  disabled={disabled}
-                  aria-pressed={selected}
-                  onClick={() => select('style:' + id)}
-                >
-                  <span>
-                    {name}
-                    {selected && <Check />}
-                  </span>
-                  <span className="stripe">
-                    {stops.map((color) => (
-                      <i key={color} style={{ background: color }} />
-                    ))}
-                  </span>
-                </button>
-              )
-            })}
+                ) : (
+                  <button
+                    className="swatch-row"
+                    disabled={disabled}
+                    aria-pressed={selected}
+                    onClick={() => select(id)}
+                  >
+                    <span>
+                      {name}
+                      {selected && <Check />}
+                    </span>
+                    <span className="stripe">
+                      {stops.map((color, i) => (
+                        <i key={i} style={{ background: color }} />
+                      ))}
+                    </span>
+                  </button>
+                )}
+                {group === 'Project' && (
+                  <Button
+                    title={'Remove palette ' + name}
+                    onClick={() =>
+                      change((p) => {
+                        p.palettes?.splice(index, 1)
+                      })
+                    }
+                  >
+                    <Trash2 />
+                  </Button>
+                )}
+              </div>
+            )
+          })}
         </section>
       ))}
     </div>
+  )
+}
+
+function PaletteBuilder({ current }: { current?: string | null }) {
+  const custom = useEditor((s) => s.history.project.palettes)
+  const canSample = useEditor((s) => s.timeline.total > 0)
+  const [editing, edit] = useState<string[] | null>(null)
+  const [name, rename] = useState('')
+  function start() {
+    const base = palettes.find((p) => 'style:' + p.id === current) ?? palettes[0]
+    edit((current && gradientColors(current)) || [...base.stops])
+    rename('')
+  }
+  if (!editing)
+    return (
+      <Button className="w-full" size="md" variant="outline" onClick={start}>
+        <Plus />
+        Create palette
+      </Button>
+    )
+  const id = gradientId(editing)
+  const duplicate = custom?.some((p) => gradientId(p.stops) === id)
+  const full = (custom?.length ?? 0) >= 64
+  const used = (v: string) => custom?.some((p) => p.name.toLowerCase() === v.toLowerCase())
+  const conflict = name.trim() && used(name.trim())
+  function save() {
+    if (!editing || duplicate || full || conflict) return
+    let n = 1
+    while (used('Palette ' + n)) n++
+    const palette = { name: name.trim() || 'Palette ' + n, stops: editing }
+    change((p) => {
+      p.palettes = [palette, ...(p.palettes ?? [])]
+    })
+    edit(null)
+  }
+  return (
+    <section className="palette-panel builder" aria-label="Create palette">
+      <input
+        aria-label="Palette name"
+        maxLength={24}
+        value={name}
+        onChange={(e) => rename(e.target.value)}
+        placeholder="Palette name"
+      />
+      <div className="row justify-between">
+        <Button
+          size="sm"
+          disabled={!canSample}
+          onClick={() => {
+            try {
+              edit(player.sampleColors())
+            } catch (error) {
+              notify(explain(error))
+            }
+          }}
+        >
+          <Pipette />
+          From preview
+        </Button>
+        <Button title="Reverse colors" onClick={() => edit([...editing].reverse())}>
+          <ArrowLeftRight />
+        </Button>
+      </div>
+      <div className="custom-stops">
+        {editing.map((c, i) => (
+          <input
+            type="color"
+            title={c}
+            aria-label={'Palette color ' + (i + 1)}
+            key={i}
+            value={c}
+            onChange={(e) => edit(editing.map((v, j) => (i === j ? e.target.value : v)))}
+          />
+        ))}
+      </div>
+      <p className="hint">
+        {duplicate
+          ? 'These colors are already saved.'
+          : full
+            ? 'Remove a project palette to save another.'
+            : conflict
+              ? 'Choose another name.'
+              : 'Edit swatches from shadows to highlights. Save, then select the palette to use it.'}
+      </p>
+      <div className="row justify-between">
+        <Button size="sm" onClick={() => edit(null)}>
+          Cancel
+        </Button>
+        <Button size="sm" variant="default" disabled={!!(duplicate || full || conflict)} onClick={save}>
+          Save palette
+        </Button>
+      </div>
+    </section>
   )
 }

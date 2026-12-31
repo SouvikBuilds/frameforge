@@ -1,3 +1,4 @@
+import { edit, history, travel } from '../engine/history'
 import { describe, expect, it } from 'vitest'
 import { levelAt } from '../engine/audio/fade'
 import { stretch } from '../engine/audio/stretch'
@@ -21,8 +22,17 @@ import {
   US,
 } from '../engine/timeline'
 import { denoise, noiseOf } from '../engine/tools/denoise'
-import { backwards, curves, framesBackwards, warp, type Curve } from '../engine/tools/retime'
-import { newProject, readProject, uid, type Asset, type Clip } from '../types/project'
+import {
+  appliedRamp,
+  velocityPreset,
+  velocityAt,
+  backwards,
+  curves,
+  framesBackwards,
+  warp,
+  type Curve,
+} from '../engine/tools/retime'
+import { velocitySchema, newProject, readProject, uid, type Asset, type Clip } from '../types/project'
 
 const video = (seconds: number): Asset => ({
   id: uid(),
@@ -235,5 +245,75 @@ describe('graph', () => {
       { at: 0, gain: 1 },
       { at: 3 * US, gain: 2 },
     ])
+  })
+})
+
+describe('editable velocity graph', () => {
+  it('uses source percentages and integrates speed, including exact endpoints', () => {
+    const curve = velocityPreset('flat')
+    curve.interpolation = 'linear'
+    curve.points[1]!.speed = 0.5
+    expect(velocityAt(curve, 0.25)).toBe(0.75)
+    const numbers = warp(curve, 2)
+    expect(numbers.total).toBeCloseTo(4 * Math.log(2), 5)
+    expect(numbers.toOut(1)).toBeCloseTo(numbers.total / 2, 6)
+    for (const t of [0, 0.01, 0.1, 0.34, 1, 1.25, 2])
+      expect(numbers.toSource(numbers.toOut(t))).toBeCloseTo(t, 7)
+    curve.interpolation = 'smooth'
+    expect(velocityAt(curve, 0.25)).toBeCloseTo(Math.SQRT1_2)
+    expect(velocityAt(curve, 0.5)).toBe(0.5)
+    expect(velocityAt(curve, 1)).toBe(1)
+    for (const speed of [0.25, 1, 4]) {
+      const flat = velocityPreset('flat')
+      flat.points.forEach((p) => (p.speed = speed))
+      expect(warp(flat, 2).total).toBeCloseTo(2 / speed, 7)
+    }
+  })
+  it('preserves the four original gradual speed curves', () => {
+    for (const name of Object.keys(curves) as Curve[]) {
+      const smooth = (u: number) => u * u * (3 - 2 * u)
+      for (const u of [0, 0.15, 0.35, 0.5, 0.85, 1]) {
+        const valley = smooth(Math.min(1, Math.abs(2 * u - 1) * 1.5))
+        const offset = { up: smooth(u), down: 1 - smooth(u), hero: valley, rush: 1 - valley }[name]
+        expect(velocityAt(velocityPreset(name), u)).toBeCloseTo(0.5 * 4 ** offset, 7)
+      }
+    }
+  })
+  it('keeps the source and curve through save, undo and redo, and respects later trims', () => {
+    const { p, ids } = scene()
+    const sourceId = p.assets[0]!.id
+    const curve = velocityPreset('hero')
+    curve.points[2]!.speed = 0.25
+    const recipe = { sourceId, fromUs: 0, toUs: 4 * US, curve }
+    const changed = edit(history(p), (d) =>
+      replaceRamped(d, ids[0], video(16), warp(curve, 4).total * US, recipe),
+    )
+    const before = travel(changed)
+    expect(before.project.sequence).toEqual(p.sequence)
+    const restored = readProject(JSON.parse(JSON.stringify(travel(before, true).project)))
+    const { clip, asset } = compile(restored).videos[0]!.spans[0]!
+    expect(appliedRamp(clip, asset)).toEqual({ ...recipe, usedUs: clip.outUs })
+    expect(appliedRamp({ ...clip, inUs: US }, asset)).toBeUndefined()
+    expect(appliedRamp({ ...clip, outUs: clip.outUs - US }, asset)).toBeUndefined()
+    asset.ramp!.sourceId = uid()
+    expect(() => readProject(restored)).toThrow()
+  })
+  it('rejects missing endpoints, crossed points, invalid speeds and malformed easing', () => {
+    const valid = velocityPreset('up')
+    expect(velocitySchema.parse(valid)).toEqual(valid)
+    for (const point of [
+      { at: 0, speed: 1 },
+      { at: 0.997, speed: 1 },
+      { at: 0.5, speed: 0 },
+      { at: 0.5, speed: 4.01 },
+    ]) {
+      expect(() =>
+        velocitySchema.parse({ ...valid, points: [valid.points[0], point, valid.points[1]] }),
+      ).toThrow()
+    }
+    expect(() => velocitySchema.parse({ ...valid, interpolation: 'bounce' })).toThrow()
+    expect(() =>
+      velocitySchema.parse({ ...valid, points: [{ at: 0.1, speed: 1 }, valid.points[1]] }),
+    ).toThrow()
   })
 })

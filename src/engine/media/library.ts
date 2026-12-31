@@ -261,6 +261,8 @@ export async function ingest(file: File, original?: Asset) {
     )
       throw Error('Relink with the original file. Its size, dimensions or duration differ.')
     asset.id = original.id
+    if ('ramp' in original && original.ramp && (asset.kind === 'audio' || asset.kind === 'video'))
+      asset.ramp = original.ramp
   }
   let persisted = true
   try {

@@ -1,4 +1,12 @@
-import type { BlendMode, Key, Look, SteadyMotion, Transition, VideoEffect } from '../types/project'
+import {
+  neutralGrade,
+  type BlendMode,
+  type Key,
+  type Look,
+  type SteadyMotion,
+  type Transition,
+  type videoEffects,
+} from '../types/project'
 
 const plain: Look = {
   brightness: 0,
@@ -7,6 +15,7 @@ const plain: Look = {
   warmth: 0,
   fade: 0,
   vignette: 0,
+  ...neutralGrade,
   lut: null,
   lutAmount: 1,
 }
@@ -34,11 +43,55 @@ export const looks: Record<string, Look> = {
     vignette: 0.5,
   },
   'Dark for text': { ...plain, brightness: -0.8, saturation: -0.2, vignette: 0.4 },
+  'Window light': { ...plain, exposure: 0.35, shadows: 0.28, highlights: -0.4, warmth: 0.08 },
+  'Clean portrait': {
+    ...plain,
+    shadows: 0.17,
+    midtones: 0.16,
+    highlights: -0.2,
+    tint: 0.09,
+    saturation: -0.05,
+  },
+  'Dusk rose': { ...plain, exposure: -0.2, tint: 0.48, warmth: 0.22, fade: 0.21, highlights: -0.26 },
+  'City lights': {
+    ...plain,
+    contrast: 0.23,
+    shadows: 0.06,
+    highlights: -0.35,
+    saturation: 0.48,
+    tint: 0.14,
+    warmth: -0.25,
+  },
+  'Pine trail': { ...plain, warmth: -0.15, tint: -0.44, shadows: -0.23, midtones: 0.12, fade: 0.19 },
+  'Copper print': { ...plain, warmth: 0.74, contrast: 0.26, shadows: -0.14, saturation: -0.64, fade: 0.25 },
+  'Pearl mono': { ...plain, saturation: -1, exposure: 0.3, shadows: 0.28, highlights: -0.38, fade: 0.16 },
+  'Deep sea': {
+    ...plain,
+    exposure: -0.4,
+    shadows: -0.36,
+    warmth: -0.72,
+    tint: -0.27,
+    saturation: 0.21,
+    vignette: 0.33,
+  },
+  'Instant film': {
+    ...plain,
+    exposure: 0.15,
+    shadows: 0.3,
+    contrast: 0.17,
+    fade: 0.5,
+    warmth: 0.21,
+    tint: 0.13,
+  },
+  'Red velvet': { ...plain, contrast: 0.12, midtones: -0.3, warmth: 0.56, tint: 0.38, vignette: 0.48 },
+  'High noon': { ...plain, shadows: 0.52, highlights: -0.62, saturation: 0.16, contrast: 0.09 },
+  Moonstone: { ...plain, saturation: -0.76, warmth: -0.34, tint: 0.13, midtones: -0.27, highlights: 0.23 },
 }
-export function filterTones(name: string) {
-  const { brightness, contrast, saturation, warmth, fade, vignette } = looks[name]!
-  return { brightness, contrast, saturation, warmth, fade, vignette }
+export function tonesOf(look: Look) {
+  const { lut: _, lutAmount: __, ...tones } = look
+  return tones
 }
+export const filterTones = (name: string) => tonesOf(looks[name]!)
 const pose = (scale: number, x = 0, y = 0) => ({ scale, x, y })
 type Moves = Record<string, SteadyMotion>
 /** Pans start enlarged, so a picture that fills the canvas never shows its edge. */
@@ -68,7 +121,7 @@ export const transitionNames: Record<Transition, string> = {
   split: 'Center split',
   diagonal: 'Diagonal wipe',
 }
-export const effectNames: Record<VideoEffect['kind'], string> = {
+export const effectNames: Record<(typeof videoEffects)[number], string> = {
   pixelate: 'Pixelate',
   'split-rgb': 'RGB split',
   grain: 'Film grain',

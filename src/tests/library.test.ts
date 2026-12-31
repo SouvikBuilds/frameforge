@@ -1,5 +1,7 @@
+import { frameColors } from '../engine/renderer/palette'
+import { readPack, installPack, starterPack } from '../engine/media/plugins'
 import { describe, expect, it } from 'vitest'
-import { palettes } from '../config/palettes'
+import { gradientColors, gradientId, gradientValues, palettes } from '../config/palettes'
 import { filterTones } from '../config/effects'
 import { soundIds, sounds } from '../config/sounds'
 import { soundFile } from '../engine/audio/sfx'
@@ -58,7 +60,9 @@ describe('palettes and video effects', () => {
       palette.stops.forEach((stop, i) => {
         const n = ((size - 1) * i) / 4
         const index = 4 * n * (size ** 2 + size + 1)
-        expect(Buffer.from(data.slice(index, index + 3)).toString('hex')).toBe(stop.slice(1))
+        expect(
+          Buffer.from(data.slice(index, index + 3).map((v) => Math.round(v * 255))).toString('hex'),
+        ).toBe(stop.slice(1))
       })
     }
   })
@@ -189,5 +193,69 @@ describe('offline sounds', () => {
     lanes.forEach((l) => setTrack(p, l.track.id, { locked: true }))
     addSound(p, id, 0)
     expect(compile(p).sources.filter((l) => l.type === 'audio')).toHaveLength(3)
+  })
+})
+
+describe('effect packs', () => {
+  const file = (data: unknown) => new Blob([JSON.stringify(data)])
+  it('installs the sample and embeds its operations in portable clips', async () => {
+    const pack = await readPack(file(starterPack))
+    expect(installPack([], pack)).toEqual([starterPack])
+    expect(() => installPack([pack], pack)).toThrow('already installed')
+    for (const effect of pack.effects) {
+      const { p, a } = scene()
+      const h = edit(history(p), (d) => setEffect(d, a, effect))
+      const restored = readProject(JSON.parse(JSON.stringify(h.project)))
+      expect(first(restored).clip.effect).toEqual(effect)
+      expect(first(travel(h).project).clip.effect).toBeNull()
+      first(restored).clip.effect!.strength = -0.1
+      expect(() => readProject(restored)).toThrow()
+    }
+  })
+  it('rejects executable fields, bad coefficients, duplicate names and excessive input', async () => {
+    const fx = starterPack.effects[0]!
+    for (const patch of [
+      { url: 'https://example.org' },
+      { code: 'noop' },
+      { matrix: [1] },
+      { kernel: [1, 2, 3] },
+      { strength: 1.5 },
+      { kernel: Array(9).fill(17) },
+    ]) {
+      await expect(readPack(file({ ...starterPack, effects: [{ ...fx, ...patch }] }))).rejects.toThrow(
+        'Invalid effect pack',
+      )
+    }
+    await expect(readPack(file({ ...starterPack, effects: [fx, fx] }))).rejects.toThrow()
+    await expect(readPack(new Blob(['{']))).rejects.toThrow()
+    await expect(readPack(new Blob([new Uint8Array(130 * 1024)]))).rejects.toThrow('128 KB')
+  })
+})
+
+describe('custom palettes', () => {
+  it('samples by color and orders the five stops by luminance', () => {
+    const pixels = new Uint8ClampedArray([
+      0, 255, 0, 255, 0, 0, 0, 255, 255, 255, 255, 255, 255, 0, 0, 255, 0, 0, 255, 255, 0, 255, 0, 255,
+    ])
+    const stops = frameColors(pixels)
+    expect(stops).toEqual(['#000000', '#0000ff', '#ff0000', '#00ff00', '#ffffff'])
+    expect(gradientColors(gradientId(stops))).toEqual(stops)
+    expect(gradientValues(gradientId(stops))).toEqual([0, 0, 0, 0, 0, 1, 1, 0, 0, 0, 1, 0, 1, 1, 1])
+    expect(frameColors(new Uint8ClampedArray([10, 20, 30, 255]))).toEqual(Array(5).fill('#0a141e'))
+  })
+  it('retains a custom gradient after removing its project swatches', () => {
+    const { p, a } = scene()
+    const stops = [...palettes[0].stops]
+    p.palettes = [{ name: 'Ember copy', stops }]
+    const lut = gradientId(stops)
+    setLook(p, a, { lut, lutAmount: 0.3 })
+    expect(readProject(p).palettes).toEqual(p.palettes)
+    p.palettes = []
+    expect(first(readProject(p)).clip.look.lut).toBe(lut)
+    setLook(p, a, { lut: lut.slice(0, -1) })
+    expect(() => readProject(p)).toThrow()
+    setLook(p, a, { lut: null })
+    p.palettes = [{ name: 'Incomplete', stops: stops.slice(0, 2) }]
+    expect(() => readProject(p)).toThrow()
   })
 })

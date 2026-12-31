@@ -1,3 +1,5 @@
+import { useRef } from 'react'
+
 export function Field({ label, value }: { label: string; value: string }) {
   return (
     <div className="field">
@@ -74,5 +76,78 @@ export function SliderField({ label, value, min, max, disabled, begin, change }:
       />
       <b>{shown}</b>
     </label>
+  )
+}
+
+/** Keep native range keys and add relative, fine dragging for narrow inspectors. */
+export function GradeField({
+  label,
+  value,
+  min,
+  max,
+  step,
+  disabled,
+  begin,
+  change,
+}: SliderProps & { step: number }) {
+  const drag = useRef<{ x: number; start: number } | null>(null)
+  const shown = +value.toFixed(2)
+  const set = (v: number) => change(Math.max(min, Math.min(max, +(Math.round(v / step) * step).toFixed(2))))
+  return (
+    <div className="field grade-control">
+      <span>{label}</span>
+      <input
+        type="range"
+        aria-label={label}
+        min={min}
+        max={max}
+        step={step}
+        disabled={disabled}
+        value={shown}
+        onFocus={begin}
+        onPointerDown={(e) => {
+          begin()
+          if (!e.shiftKey) return
+          e.preventDefault()
+          e.currentTarget.focus()
+          e.currentTarget.setPointerCapture(e.pointerId)
+          drag.current = { x: e.clientX, start: shown }
+        }}
+        onPointerMove={(e) => {
+          const anchor = drag.current
+          if (anchor) set(anchor.start + ((e.clientX - anchor.x) * step) / 4)
+        }}
+        onLostPointerCapture={() => {
+          drag.current = null
+        }}
+        onChange={(e) => {
+          if (!drag.current) set(e.target.valueAsNumber)
+        }}
+      />
+      <input
+        key={shown}
+        className="number"
+        aria-label={label + ' value'}
+        type="number"
+        defaultValue={shown}
+        min={min}
+        max={max}
+        step={step}
+        disabled={disabled}
+        onFocus={(e) => {
+          begin()
+          e.currentTarget.select()
+        }}
+        onKeyDown={(e) => {
+          if (e.key === 'Escape') e.currentTarget.value = String(shown)
+          if (e.key === 'Enter' || e.key === 'Escape') e.currentTarget.blur()
+        }}
+        onBlur={(e) => {
+          const n = e.currentTarget.valueAsNumber
+          e.currentTarget.value = String(shown)
+          if (Number.isFinite(n) && n !== shown) set(n)
+        }}
+      />
+    </div>
   )
 }

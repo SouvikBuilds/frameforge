@@ -11,7 +11,7 @@
 
 React editor → Zustand project and Immer history → timeline compiler → evaluation at an integer microsecond → source timestamp and composition → preview or offline export.
 
-Schema 12 stores ordered tracks of type `audio`, `video` or `title`. Each clip has an explicit integer start. Audio and video clips have a separate source range and a title has a duration. Source out is exclusive. A transition is stored on the incoming clip. The compiler derives how far each clip reaches past the cut (`from`, `to`, `lead`, `tail`), limited by unused source, and preview, export and sound all use those values. Clip end and total duration are derived. The compiler indexes assets and builds one sorted span list per track, and binary search resolves each track at any time. A frame boundary is calculated from its absolute index, never by adding rounded deltas. Each decoder converts to seconds only at its API boundary. Trim coordinates are relative to the source video's first displayed timestamp.
+Schema 13 stores ordered tracks of type `audio`, `video` or `title`. Each clip has an explicit integer start. Audio and video clips have a separate source range and a title has a duration. Source out is exclusive. A transition is stored on the incoming clip. The compiler derives how far each clip reaches past the cut (`from`, `to`, `lead`, `tail`), limited by unused source, and preview, export and sound all use those values. Clip end and total duration are derived. The compiler indexes assets and builds one sorted span list per track, and binary search resolves each track at any time. A frame boundary is calculated from its absolute index, never by adding rounded deltas. Each decoder converts to seconds only at its API boundary. Trim coordinates are relative to the source video's first displayed timestamp.
 
 ### Track rules
 
@@ -28,13 +28,17 @@ A project owns metadata and references only. Files, poster URLs and decoded samp
 
 ## Rendering boundary
 
-`compose` in `src/engine/renderer/compose.ts` is the only code that places layers. Preview and export pass it images and the same `visual` data. It uses Canvas 2D on black. Clips with video effects or color adjustments first pass through one WebGL 2 shader in `grade.ts`. It samples the effect before color correction. Palette ramps are built-in 3D tables. Effect and filter thumbnails use the same shader. `poseAt` in the timeline gives the movement of a clip at any time. Titles are drawn by `title.ts` from the clip and the time inside it, with no stored state. Text wraps at 90 percent of the canvas width, and size and offsets are fractions of the canvas. Bundled fonts load before the first title is drawn, and the export worker gets the same bytes. Other fonts come from the system.
+`compose` in `src/engine/renderer/compose.ts` is the only code that places layers. Preview and export pass it images and the same `visual` data. It uses Canvas 2D on black. Clips with video effects or color adjustments first pass through one WebGL 2 shader in `grade.ts`. It samples the effect before color correction. Built-in palettes and imported LUTs use float data uploaded to RGBA16F textures. Custom gradients carry the five hex stops in the clip’s style ID and interpolate by luma in the shader. The optional project palette list keeps the named sets for reuse. Exposure operates in linear light using the sRGB transfer function. The other sliders operate on display values. Shadow, midtone and highlight adjustments use overlapping luma masks before contrast. Effect and filter thumbnails use the same shader. `poseAt` in the timeline gives the movement of a clip at any time. Titles are drawn by `title.ts` from the clip and the time inside it, with no stored state. Text wraps at 90 percent of the canvas width, and size and offsets are fractions of the canvas. Bundled fonts load before the first title is drawn, and the export worker gets the same bytes. Other fonts come from the system.
 
 Preview keeps two media elements per video or audio track. One plays while the other loads the next clip, and both play during a cross-dissolve. The lowest playing video layer is the clock, else the first playing audio clip, and gaps run on wall time. A seek waits for every layer before drawing. During playback, other layers are held to the clock by small speed changes, or a seek above 0.3 s of drift.
 
 Offline export samples the timeline on an independent frame grid through Mediabunny and WebCodecs. A dedicated worker owns the output canvas, encoders and muxer. Neither export nor preview records the screen. The main thread owns worker cancellation and file delivery. Codec checks apply to the selected dimensions and audio topology. Use SDR sources. No HDR or calibrated Rec.709 guarantee yet.
 
 The intended later pipeline replaces the preview decoder with bounded WebCodecs queues, then adds GPU composition with WebGL2 fallback. Extend the evaluator to keyframes before adding effects. Keep the render contract shared. Add worker, AI, plugin and backend modules only as behavior is implemented.
+
+### Effect packs
+
+[FrameForge effect packs](docs/EFFECT_PACKS.md) are strict JSON documents. Their numeric 3×3 kernels and 3×4 color matrices use fixed shader code. Packs are stored under `effect-packs` in IndexedDB settings. A clip stores the selected operation directly, so uninstalling a pack has no effect on preview or export.
 
 ### Monitor and sound library
 
@@ -73,6 +77,6 @@ Long tasks run in `src/workers/media.worker.ts` and start with `runTool` in `src
 
 * A copy is a new media file. `replaceSource` puts it in place of the source of one clip, so preview and export need no special rules. Copies without a background are VP9 with alpha.
 * A light copy is not part of the project. It is stored next to the original under `lightKey` and only `player.ts` reads it.
-* Shapes and pictures are title clips with `title.graphic`. Lowered music is a list of volume points on the clip (`levels`). Color points (`colors`) replace the six color values of `look` over time, and `lookAt` evaluates them.
-* Reverse, freeze, gradual speed and noise removal make a new file, so preview and export need no special rules. The time curves are in `src/engine/tools/retime.ts` and the noise filter is in `denoise.ts`.
+* Shapes and pictures are title clips with `title.graphic`. Lowered music is a list of volume points on the clip (`levels`). Color points (`colors`) replace the eleven color values of `look` over time, and `lookAt` evaluates them.
+* Reverse, freeze, gradual speed and noise removal make a new file, so preview and export need no special rules. The time curves are in `src/engine/tools/retime.ts` and the noise filter is in `denoise.ts`. The velocity graph uses source fractions and speed multipliers, with smooth interpolation in log speed or linear interpolation in speed. The copy task integrates reciprocal speed for picture timestamps and inverts the same time map for the audio stretcher. The rendered asset records the curve, original source range and used output length. A whole-range update renders again from the original. A trim or split starts a new curve on the selected part.
 * The background model must run with `preferredLayout: 'NCHW'` on the graphics card. The default layout of onnxruntime-web 1.31 gives wrong results for it.

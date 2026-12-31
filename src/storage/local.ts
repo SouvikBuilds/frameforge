@@ -164,3 +164,10 @@ export async function removeStaleOutputs() {
     if (isStaleOutput(name, lastModified, Date.now())) await root.removeEntry(name)
   }
 }
+
+/** The shelf is local to this browser. Applied effects also live inside clips. */
+export const loadEffectPacks = () => read<unknown>('settings', 'effect-packs')
+export const saveEffectPacks = (packs: import('../engine/media/plugins').EffectPack[]) =>
+  write(['settings'], (tx) => {
+    tx.objectStore('settings').put(packs, 'effect-packs')
+  })
