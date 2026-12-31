@@ -10,7 +10,9 @@ FrameForge is a local-first video editor for desktop Chrome. Edit video, layer t
 2. In the left panel, click **Media → Import** and click a video thumbnail to add it. You can also drop a file straight onto **Video 1**.
 3. Click the clip **on the timeline**. Press `Space` to play or pause, then click the ruler to place the playhead. Drag an edge to trim, or press `S` inside the clip to split.
 4. Use the right **Inspector** to adjust the selected clip. Click **Sequence** in that panel for the video shape, frame rate and track volumes.
-5. Click **Export** at the top right. Choose a format and bitrate, click **Start export**, then **Download video**.
+5. Click **Export** at the top right. Check the resolution, format and bitrate, click **Start export**, then **Download video**.
+
+**4K export.** Adding a 4K UHD clip first sets a new sequence to 3840 × 2160 or 2160 × 3840. For an existing HD sequence with 4K footage, choose **Export → Resolution → 4K UHD** to render from the original clips without changing the sequence.
 
 ## Where to find the tools
 
@@ -64,7 +66,7 @@ Run commands from this directory. The static site build is **npm run build:web**
 | `npm run typecheck` | Strict TypeScript |
 | `npm run lint` | Oxlint |
 | `npm test` | Timeline, tracks, migration, history, mixer and layout unit tests |
-| `npm run test:e2e` | 22 Playwright suites in installed Chrome, listed in `e2e/all.mjs`, with independently decoded exports. Run a full build first |
+| `npm run test:e2e` | 23 Playwright suites in installed Chrome, listed in `e2e/all.mjs`, with independently decoded exports. Run a full build first |
 | `npm run test:browser-page` | Generate an isolated test page in .test-results after a full build |
 | `npm run test:outputs` | Compare the saved verification files with the programmatically generated source |
 

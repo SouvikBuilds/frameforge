@@ -48,16 +48,18 @@
 
 ### Set the shape and frame rate
 
-After adding the first video, open **Inspector → Sequence**. By default, the first video sets the dimensions, up to 1920 pixels on the long side, and the frame rate, rounded to a whole number up to 60 fps. Choose **Video shape** and **Frame rate** here before timing your edits.
+After adding the first video, open **Inspector → Sequence**. By default, the first video sets the dimensions, up to 3840 pixels on the long side, and the frame rate, rounded to a whole number up to 60 fps. Choose **Video shape** and **Frame rate** here before timing your edits.
 
 | Video shape | Output size | Typical use |
 | --- | --- | --- |
 | Wide 16:9 | 1920 × 1080 | Landscape video |
+| 4K Wide 16:9 | 3840 × 2160 | Landscape 4K UHD |
 | Vertical 9:16 | 1080 × 1920 | Shorts and Reels |
+| 4K Vertical 9:16 | 2160 × 3840 | Vertical 4K UHD |
 | Square 1:1 | 1080 × 1080 | Square posts |
 | Portrait 4:5 | 1080 × 1350 | Portrait posts |
 
-**Try a vertical edit.** Choose **Vertical 9:16**. Click the video on the timeline, scroll to **Transform → Framing** and choose **Fill**. Adjust **Position X** to keep the subject in view. Repeat for each shot, then check titles with **Preview → Safe areas**.
+**Try a vertical edit.** Choose **Vertical 9:16** or **4K Vertical 9:16**. Click the video on the timeline, scroll to **Transform → Framing** and choose **Fill**. Adjust **Position X** to keep the subject in view. Repeat for each shot, then check titles with **Preview → Safe areas**.
 
 ## Edit the timeline
 
@@ -368,10 +370,12 @@ Browser storage can be cleared or evicted. Different profiles, the local HTML fi
 
 ## Export a video
 
+**Export an older HD project in 4K.** With the original 4K clips linked, choose **Export → Resolution → 4K UHD**. Check for **3840 × 2160** (wide) or **2160 × 3840** (vertical). FrameForge renders from the source files. Enlarging a previously exported HD file cannot recover lost detail. Square and other shapes keep their proportions and show their pixel dimensions.
+
 1. Review the sequence from the beginning. Check the last frame, title visibility and the mute and solo buttons. Use **Inspector → Sequence** to adjust dimensions or frame rate before exporting.
-2. Click **Export** at the top right. Check the displayed size, frame rate and duration. Enter a **File name**.
+2. Click **Export** at the top right. Enter a **File name** and check **Resolution**. The default matches your sequence. Changing it here affects only this export.
 3. Choose **Format**. Try **MP4 · H.264** with AAC audio for a general-purpose video. **WebM · VP9** or **WebM · VP8** use Opus with audio. The menu lists formats your browser can encode for these settings.
-4. Choose **Video bitrate** between 2 and 24 Mbps. Higher values typically give larger files and preserve more detail. Check **Include audio** if you want sound.
+4. Keep the recommended **Video bitrate** or choose a target between 2 and 100 Mbps. For 4K UHD, FrameForge starts at 45 Mbps up to 30 fps and 60 Mbps above 30 fps. Higher rates usually produce larger files. Check **Include audio** if you want sound.
 5. Click **Start export**. Keep the tab open through encoding and validation. **Cancel export** stops the job without changing your edits.
 6. At **Export ready**, click **Download video** before **Done**. Open the downloaded file and check the picture, sound and captions.
 

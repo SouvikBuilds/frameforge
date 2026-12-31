@@ -21,6 +21,7 @@ import type {
   Visual,
 } from '../../types/project'
 import {
+  maxCanvasEdge,
   maxClips,
   maxSpeed,
   maxTime,
@@ -452,7 +453,9 @@ const normalPace = (durationUs: number) => ({ durationUs, speed: 1, gain: 1, lev
 /** Sizes that can be chosen instead of the size of the first clip. */
 export const shapes = {
   'Wide 16:9': [1920, 1080],
+  '4K Wide 16:9': [3840, 2160],
   'Vertical 9:16': [1080, 1920],
+  '4K Vertical 9:16': [2160, 3840],
   'Square 1:1': [1080, 1080],
   'Portrait 4:5': [1080, 1350],
 } as const
@@ -476,7 +479,7 @@ export function append(p: Project, assetId: string, trackId?: string, at?: numbe
   if (first) {
     // Wide is also the size of an empty project, so it follows the first clip. Other shapes were chosen.
     if ((shapeOf(p.canvas) ?? 'Wide 16:9') === 'Wide 16:9') {
-      const ratio = Math.min(1, 1920 / Math.max(asset.width, asset.height))
+      const ratio = Math.min(1, maxCanvasEdge / Math.max(asset.width, asset.height))
       p.canvas.width = Math.max(2, Math.round((asset.width * ratio) / 2) * 2)
       p.canvas.height = Math.max(2, Math.round((asset.height * ratio) / 2) * 2)
     }

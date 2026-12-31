@@ -90,7 +90,7 @@ async function verify() {
   await click('Cancel export')
   await click('Export')
   await wait(() => button('Start export'), 'codec')
-  message(find('dialog select').selectedOptions[0].textContent)
+  message(find('select[aria-label=Format]').selectedOptions[0].textContent)
   const start = performance.now()
   await click('Start export')
   await wait(() => button('Download video'), 'export', 40000)
@@ -99,7 +99,7 @@ async function verify() {
     await click('Done')
     await click('Export')
     await wait(() => button('Start export'), 'WebM codecs')
-    const formats = find('dialog select')
+    const formats = find('select[aria-label=Format]')
     const vp9 = Array.from(formats.options).findIndex((o) => o.textContent.includes('VP9'))
     if (vp9 < 0) throw Error('VP9 not supported')
     formats.selectedIndex = vp9

@@ -6,6 +6,7 @@ import { fontIds } from '../config/fonts'
 const id = z.uuid()
 export const maxTime = 86_400_000_000
 export const maxClips = 20_000
+export const maxCanvasEdge = 3840
 const time = z.int().min(0).max(maxTime)
 const label = z.string().trim().min(1).max(255)
 const audioInfo = z.strictObject({
@@ -385,8 +386,8 @@ const header = {
   created: z.int().nonnegative(),
   modified: z.int().nonnegative(),
   canvas: z.strictObject({
-    width: z.int().min(2).max(3840).multipleOf(2),
-    height: z.int().min(2).max(3840).multipleOf(2),
+    width: z.int().min(2).max(maxCanvasEdge).multipleOf(2),
+    height: z.int().min(2).max(maxCanvasEdge).multipleOf(2),
     fps: z.int().min(1).max(60),
     background: z.literal('#000000'),
   }),

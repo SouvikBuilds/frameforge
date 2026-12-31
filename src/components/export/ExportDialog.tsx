@@ -1,9 +1,16 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Download, ArrowUpRight, CheckCircle2 } from 'lucide-react'
 import { Dialog } from '../ui/dialog'
 import { Button } from '../ui/button'
 import { useEditor, explain } from '../../stores/editor'
-import { supported, type Format } from '../../engine/export/options'
+import {
+  bitrateMbps,
+  exportSizes,
+  recommendedBitrate,
+  resolutionLabel,
+  supported,
+  type Format,
+} from '../../engine/export/options'
 import { download, runExport } from '../../engine/export/client'
 import { timecode } from '../../engine/timeline'
 
@@ -12,27 +19,37 @@ export function ExportDialog({ close }: { close: () => void }) {
     history: { project },
     timeline,
   } = useEditor()
-  const { width, height, fps } = project.canvas
+  const sizes = useMemo(() => exportSizes(project.canvas), [project.canvas])
+  const [size, setSize] = useState(0)
+  const canvas = sizes[size]!
+  // Both the codec probe and the renderer use this snapshot. The saved sequence stays unchanged.
+  const output = useMemo(() => ({ ...project, canvas }), [project, canvas])
+  const { width, height, fps } = canvas
+  const has4K = useMemo(
+    () =>
+      timeline.videos.some(
+        (lane) => lane.visible && lane.spans.some(({ asset }) => Math.max(asset.width, asset.height) >= 3840),
+      ),
+    [timeline],
+  )
+  const largerSize = sizes.some((s) => s.width > width)
   const [sound, setSound] = useState(timeline.sound)
   const [formats, setFormats] = useState<Format[] | null>(null),
-    [index, choose] = useState(0)
-  const [bitrate, quality] = useState(6000000)
+    [codec, choose] = useState<Format['video']>('avc')
+  const [bitrate, quality] = useState(() => recommendedBitrate(canvas))
   const [name, rename] = useState(project.name)
   const [error, fail] = useState('')
   const [progress, setProgress] = useState<number | null>(null)
   const [file, ready] = useState<Blob | null>(null)
   const stop = useRef<((downloaded?: boolean) => void) | null>(null)
   const downloaded = useRef(false)
-  const format = formats?.[index]
+  const format = formats?.find((f) => f.video === codec) ?? formats?.[0]
   const filename = name.trim() + '.' + format?.ext
   useEffect(() => {
     let live = true
-    void supported(project, sound, bitrate)
+    void supported(output, sound, bitrate)
       .then((list) => {
-        if (live) {
-          choose(0)
-          setFormats(list)
-        }
+        if (live) setFormats(list)
       })
       .catch((e) => {
         if (live) {
@@ -43,7 +60,7 @@ export function ExportDialog({ close }: { close: () => void }) {
     return () => {
       live = false
     }
-  }, [project, sound, bitrate])
+  }, [output, sound, bitrate])
   useEffect(() => () => stop.current?.(downloaded.current), [])
   function start() {
     if (!format) return
@@ -56,7 +73,7 @@ export function ExportDialog({ close }: { close: () => void }) {
       setProgress(null)
     }
     try {
-      stop.current = runExport({ project, format, bitrate, sound }, (result) => {
+      stop.current = runExport({ project: output, format, bitrate, sound }, (result) => {
         if ('error' in result) onError(result.error)
         else if ('file' in result) {
           ready(result.file)
@@ -84,16 +101,42 @@ export function ExportDialog({ close }: { close: () => void }) {
             />
           </label>
           <label>
+            Resolution
+            <select
+              aria-label="Resolution"
+              value={size}
+              onChange={(e) => {
+                const next = +e.target.value
+                setFormats(null)
+                fail('')
+                setSize(next)
+                quality(recommendedBitrate(sizes[next]!))
+              }}
+            >
+              {sizes.map((c, i) => (
+                <option key={i} value={i}>
+                  {resolutionLabel(c)}
+                  {i === 0 ? ' (sequence)' : ''}
+                </option>
+              ))}
+            </select>
+          </label>
+          {has4K && largerSize && (
+            <p className="hint">
+              Your timeline includes 4K footage. Choose a larger resolution to keep more detail.
+            </p>
+          )}
+          <label>
             Format
             <select
               aria-label="Format"
               disabled={!formats?.length}
-              value={index}
-              onChange={(e) => choose(+e.target.value)}
+              value={format?.video ?? ''}
+              onChange={(e) => choose(e.target.value as Format['video'])}
             >
               {formats?.length ? (
-                formats.map((f, i) => (
-                  <option key={f.video} value={i}>
+                formats.map((f) => (
+                  <option key={f.video} value={f.video}>
                     {f.name}
                     {sound ? ' + ' + f.audio.toUpperCase() : ''}
                   </option>
@@ -106,15 +149,16 @@ export function ExportDialog({ close }: { close: () => void }) {
           <label>
             Video bitrate
             <select
+              aria-label="Video bitrate"
               value={bitrate}
               onChange={(e) => {
                 setFormats(null)
                 quality(+e.target.value)
               }}
             >
-              {[2, 4, 6, 10, 16, 24].map((n) => (
-                <option value={n * 1000000} key={n}>
-                  {n} Mbps
+              {bitrateMbps.map((n) => (
+                <option value={n * 1e6} key={n}>
+                  {n} Mbps{n * 1e6 === recommendedBitrate(canvas) ? ' (recommended)' : ''}
                 </option>
               ))}
             </select>
@@ -140,8 +184,8 @@ export function ExportDialog({ close }: { close: () => void }) {
           )}
           {formats && !formats.length && (
             <p role="alert">
-              This browser has no compatible encoder for these settings. Try desktop Chrome
-              {sound ? ' or disable audio' : ''}.
+              This browser has no compatible encoder for these settings. Try a lower resolution or bitrate.
+              {sound ? ' You can also try turning off audio.' : ''}
             </p>
           )}
           {error && <p role="alert">{error}</p>}

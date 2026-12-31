@@ -21,6 +21,7 @@ import {
   setLook,
   setMask,
   setShape,
+  shapeOf,
   setSpeed,
   setTitle,
   setTrack,
@@ -330,6 +331,30 @@ describe('subtitle lines', () => {
   })
 })
 describe('video shape', () => {
+  it.each([
+    [3840, 2160, 3840, 2160],
+    [2160, 3840, 2160, 3840],
+    [2560, 1440, 2560, 1440],
+    [7680, 4320, 3840, 2160],
+    [4096, 2160, 3840, 2026],
+    [113, 201, 114, 202],
+  ])('fits the first %i × %i clip within the project limit', (w, h, width, height) => {
+    const p = newProject()
+    const asset = scene().p.assets[0]!
+    if (asset.kind !== 'video') throw Error('Expected a video fixture')
+    p.assets.push({ ...asset, width: w, height: h, fps: 59.94 })
+    append(p, asset.id)
+    expect(readProject(p).canvas).toMatchObject({ width, height, fps: 60 })
+  })
+  it.each(['4K Wide 16:9', '4K Vertical 9:16'] as const)('preserves %s across imports and saves', (shape) => {
+    const p = newProject()
+    const asset = scene().p.assets[0]!
+    p.assets.push(asset)
+    setShape(p, shape)
+    append(p, asset.id)
+    append(p, asset.id)
+    expect(shapeOf(readProject(p).canvas)).toBe(shape)
+  })
   it('keeps a chosen shape when the first clip arrives, else follows the clip', () => {
     const { p } = scene()
     expect(p.canvas).toMatchObject({ width: 640, height: 360, fps: 25 })

@@ -4,6 +4,7 @@ import { generate } from './fixture.mjs'
 generate()
 const suites = [
   'workflow',
+  'uhd',
   'multitrack',
   'migration',
   'gaps',
