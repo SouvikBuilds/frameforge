@@ -47,7 +47,8 @@
 .shelf-nav button:focus-visible {
   outline-offset: -3px;
 }
-.library > .panel-head {
+.library > .panel-head,
+.sound-panel > .panel-head {
   border: 0;
   height: 39px;
   padding: 8px 12px 0;
@@ -146,6 +147,28 @@ button.swatch-row:hover:enabled {
 .swatch-row[aria-pressed='true'] .stripe {
   outline: 1px solid var(--orange);
   outline-offset: 2px;
+}
+.sound-panel {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+.over .sound-panel {
+  outline: 1px dashed var(--orange);
+  outline-offset: -3px;
+  background: #ff874907;
+}
+.sound-panel .shelf-tabs button {
+  flex: 1;
+  flex-direction: row;
+  gap: 6px;
+}
+.sound-panel .shelf {
+  padding-top: 7px;
+}
+.sound-panel .search {
+  margin: 0;
 }
 .sound-item {
   padding: 9px 0;
@@ -267,9 +290,14 @@ button.swatch-row:hover:enabled {
   .stripe {
     max-width: 100%;
   }
-  .library > .panel-head {
+  .library > .panel-head,
+  .sound-panel > .panel-head {
     padding: 5px 8px 0;
   }
+  .sound-panel .panel-head svg {
+    display: none;
+  }
+  .sound-panel .panel-head h2,
   .library > .panel-head h2 {
     font-size: 12px;
     gap: 4px;

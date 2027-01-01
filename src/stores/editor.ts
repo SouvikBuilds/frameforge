@@ -38,6 +38,7 @@ import {
   uid,
   type Transition,
   type Asset,
+  type AudioAsset,
   type Project,
   type Title,
 } from '../types/project'
@@ -185,16 +186,18 @@ export function addClip(asset: Asset, target: Target = {}) {
     notify(explain(error))
   }
 }
-export async function insertSound(sound: SoundId) {
+export async function insertSound(sound: SoundId | AudioAsset) {
   if (state().busy) return
   player.pause()
   const at = player.snapshot().time
   set({ busy: 'Adding sound…', notice: '' })
   try {
     const existing = state().history.project.assets.find(
-      (a) => a.kind === 'audio' && a.sfx === sound && media(a),
+      (a) =>
+        a.kind === 'audio' && (typeof sound === 'string' ? a.sfx === sound : a.id === sound.id) && media(a),
     )
-    const asset = existing ?? (await loadSound(sound))
+    const asset = existing ?? (typeof sound === 'string' ? await loadSound(sound) : null)
+    if (!asset) throw Error('Relink this sound before adding it.')
     let id = ''
     const next = edit(state().history, (p) => {
       if (!existing) p.assets.push(asset)
@@ -617,11 +620,13 @@ export async function importProject(file: File) {
     notify('Cannot open this project. Check its version, source references and edit ranges.')
   }
 }
-export async function importFiles(files: File[], target?: Target, original?: Asset) {
+export async function importFiles(files: File[], destination?: Target | 'sfx', original?: Asset) {
   if (state().busy) return
   player.pause()
   set({ busy: 'Reading media…', notice: '' })
   const errors: string[] = []
+  const audioOnly = destination === 'sfx'
+  const target = audioOnly ? undefined : destination
   let at = target?.at
   // Several dropped files follow each other from the drop position.
   const place = (asset: Asset) => {
@@ -632,7 +637,7 @@ export async function importFiles(files: File[], target?: Target, original?: Ass
   for (const file of files) {
     try {
       set({ busy: 'Importing ' + file.name })
-      if (isSubtitle(file)) {
+      if (!audioOnly && isSubtitle(file)) {
         if (original) throw Error('Relink with the original media file.')
         const cues = await readSubtitles(file)
         const { width, height } = state().history.project.canvas
@@ -643,7 +648,9 @@ export async function importFiles(files: File[], target?: Target, original?: Ass
         continue
       }
       const assets = state().history.project.assets
-      const same = assets.filter((a) => a.name === file.name && a.size === file.size)
+      const same = assets.filter(
+        (a) => a.name === file.name && a.size === file.size && (!audioOnly || (a.kind === 'audio' && !a.sfx)),
+      )
       // Copying a file changes its date, so a missing file is also found without it.
       const match = same.find((a) => a.modified === file.lastModified) ?? same.find((a) => !media(a))
       if (!original && match && media(match)) {
@@ -652,7 +659,7 @@ export async function importFiles(files: File[], target?: Target, original?: Ass
         continue
       }
       const replace = original ?? match
-      const { asset, persisted } = await ingest(file, replace)
+      const { asset, persisted } = await ingest(file, replace, audioOnly)
       const next = edit(state().history, (p) => {
         if (replace) p.assets[p.assets.findIndex((a) => a.id === replace.id)] = asset
         else p.assets.push(asset)

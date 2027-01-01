@@ -71,7 +71,7 @@ export function App() {
         toggleRight={() => inspect(!right)}
       />
       <div className={'workspace ' + (!left ? 'hide-left ' : '') + (!right ? 'hide-right' : '')}>
-        <Library />
+        <Library visible={left} />
         <Preview />
         <Inspector />
       </div>

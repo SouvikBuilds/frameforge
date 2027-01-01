@@ -157,25 +157,31 @@ async function inspectImage(file: File): Promise<{ asset: Asset; poster: Blob }>
     picture.close()
   }
 }
-export async function inspectFile(file: File): Promise<{ asset: Asset; poster: Blob }> {
+export const audioFormats = 'audio/*,.mp3,.wav,.m4a,.aac,.ogg,.flac'
+const soundAdvice = 'Choose an audio file for SFX, such as MP3, WAV, M4A, AAC, OGG or FLAC.'
+
+export async function inspectFile(file: File, audioOnly = false): Promise<{ asset: Asset; poster: Blob }> {
   if (!file.size || file.size > 20 * 1024 ** 3) throw Error('Choose a nonempty file up to 20 GB.')
-  if (/\.cube$/i.test(file.name)) {
+  if (!audioOnly && /\.cube$/i.test(file.name)) {
     if (file.size > 20e6) throw Error('This color table is too large.')
     parseCube(await file.text())
     return { asset: { ...still(file, 'lut'), kind: 'lut' }, poster: new Blob([]) }
   }
-  if (file.type.startsWith('image/')) return inspectImage(file)
+  if (!audioOnly && file.type.startsWith('image/')) return inspectImage(file)
   if (!('VideoDecoder' in globalThis))
     throw Error('WebCodecs is unavailable. Use current desktop Chrome on a secure origin.')
   const input = openInput(file)
   try {
-    if (!(await input.canRead()))
+    if (!(await input.canRead())) {
+      if (audioOnly) throw Error(soundAdvice)
       throw Error(
         'Unrecognized container. Choose MP4, MOV or WebM video, MP3, WAV, M4A, AAC, OGG or FLAC audio, or SRT or VTT subtitles.',
       )
+    }
     const video = await input.getPrimaryVideoTrack(),
       audio = await input.getPrimaryAudioTrack()
     if (!video && audio) return await inspectAudio(file, audio)
+    if (audioOnly) throw Error(soundAdvice)
     if (!video || !(await video.canDecode()))
       throw Error('No decodable video track. Try H.264 MP4 or VP9 WebM.')
     if (audio && (!(await audio.canDecode()) || (await audio.getNumberOfChannels()) > 2))
@@ -248,8 +254,8 @@ export async function loadSound(id: SoundId) {
   entries.set(item.asset.storageId, item.entry)
   return item.asset
 }
-export async function ingest(file: File, original?: Asset) {
-  const { asset, poster } = await inspectFile(file)
+export async function ingest(file: File, original?: Asset, audioOnly = false) {
+  const { asset, poster } = await inspectFile(file, audioOnly)
   if (original) {
     if (
       original.size !== asset.size ||

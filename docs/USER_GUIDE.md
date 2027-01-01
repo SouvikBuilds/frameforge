@@ -318,9 +318,12 @@ Background removal, stabilization, freeze, gradual speed, reverse and noise redu
 ### Place sound at a cut
 
 1. Click the ruler at the cut. Open **SFX** at the top of the left library.
-2. Click the triangle to audition a sound and the square to stop. Try **Air whoosh** or **Rising sweep** for movement, **Low impact** or **Bubble pop** for emphasis, or **Switch click**, **Camera shutter**, **Tape stop** or **Digital glitch** for a specific action.
-3. Click **+** beside the sound to insert it at the playhead. FrameForge uses a free, unlocked, unmuted audio track or creates another if needed. All eight sounds work offline.
-4. Play across the cut. Drag the sound slightly earlier if you want its loudest moment to land on the cut.
+2. Choose **Built-in** for eight offline effects, including **Air whoosh**, **Low impact** and **Camera shutter**. To use your own sounds, click **Import SFX** or drop one or more audio files onto the SFX panel. FrameForge accepts MP3, WAV, M4A, AAC, OGG and FLAC when your browser can decode them.
+3. Under **Imported**, search by file name. Audio files already in **Media** appear here too. Click the triangle beside any sound to preview it and the square to stop. Importing or previewing a sound leaves the timeline unchanged.
+4. Click **+** beside the sound to insert it at the playhead. FrameForge uses a free, unlocked, unmuted audio track or creates another if needed. You can layer sounds at the same cut.
+5. Play across the cut. Drag the sound slightly earlier if you want its loudest moment to land on the cut.
+
+Keep the original audio files with your project JSON. If an imported sound shows **Missing file**, click its link icon and choose the original file.
 
 For your own music or narration, use **Media → Import**. Click the audio thumbnail to place it near the playhead or drag it to an audio track. Drag its edges to trim, or edit **Start** and **Duration** in the Inspector.
 

@@ -44,7 +44,7 @@ The intended later pipeline replaces the preview decoder with bounded WebCodecs 
 
 Preview zoom and scrolling only affect the view. Monitor handles use the same placement, title metrics and movement evaluation as the renderer. A gesture edits base transforms, font size or graphic dimensions in one history entry. The player sets the output canvas dimensions before drawing. The handles and scale bar are separate DOM controls.
 
-The eight sound cues are generated as 48 kHz mono WAVs from stable IDs. An audio asset with an `sfx` field regenerates its file on restore, including after JSON import. It uses the regular waveform, playback, edit and export paths. Insertion keeps the cue at the playhead and selects a free unlocked, unmuted track or creates one. Audition playback owns a separate, temporary object URL.
+The eight built-in sound cues are generated as 48 kHz mono WAVs from stable IDs. An audio asset with an `sfx` field regenerates its file on restore, including after JSON import. The Imported tab lists project audio assets without that field, so Media and SFX share files, waveforms, storage and relinking. SFX imports check for audio-only content before storage and never place clips automatically. Both tabs use `addSound` to keep the cue at the playhead on a free unlocked, unmuted track or a new one. Audition playback owns a separate, temporary object URL.
 
 ## API references
 

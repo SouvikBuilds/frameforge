@@ -16,7 +16,7 @@ import {
   AudioLines,
 } from 'lucide-react'
 import { Button } from '../ui/button'
-import { media } from '../../engine/media/library'
+import { audioFormats, media } from '../../engine/media/library'
 import { subtitleFormats } from '../../engine/media/subtitles'
 import { addClip, importFiles, useEditor, type Target } from '../../stores/editor'
 import { timecode } from '../../engine/timeline'
@@ -44,7 +44,7 @@ export function drop(e: DragEvent, assets: Asset[], target?: Target) {
     if (target && asset) addClip(asset, target)
   } else void importFiles([...e.dataTransfer.files], target)
 }
-export function Library() {
+export function Library({ visible }: { visible: boolean }) {
   const project = useEditor((s) => s.history.project)
   const [shelf, setShelf] = useState<Shelf>('Media')
   const [gpu] = useState(supportsGrading)
@@ -66,6 +66,7 @@ export function Library() {
       className={'panel library ' + (over ? 'over' : '')}
       onDrop={(e) => {
         hover(false)
+        if (e.defaultPrevented) return
         if (e.dataTransfer.files.length) setShelf('Media')
         drop(e, project.assets)
       }}
@@ -94,7 +95,7 @@ export function Library() {
         type="file"
         ref={input}
         multiple
-        accept={`video/mp4,video/webm,video/quicktime,.mov,.mp4,.webm,.m4v,audio/*,image/png,image/jpeg,image/webp,image/gif,image/avif,.cube,.mp3,.wav,.m4a,.aac,.ogg,.flac,${subtitleFormats}`}
+        accept={`video/mp4,video/webm,video/quicktime,.mov,.mp4,.webm,.m4v,${audioFormats},image/png,image/jpeg,image/webp,image/gif,image/avif,.cube,${subtitleFormats}`}
         onChange={(e) => {
           void importFiles([...(e.target.files ?? [])], undefined, relink.current)
           e.target.value = ''
@@ -105,7 +106,7 @@ export function Library() {
       ) : shelf === 'Effects' ? (
         <Effects span={span?.kind === 'media' ? span : undefined} locked={locked} gpu={gpu} />
       ) : shelf === 'SFX' ? (
-        <Sounds key={project.id} />
+        visible && <Sounds key={project.id} assets={project.assets} relink={choose} />
       ) : (
         <>
           <header className="panel-head">

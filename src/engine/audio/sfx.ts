@@ -74,14 +74,17 @@ export function soundFile(id: SoundId) {
 }
 
 /** An audition never enters the project or the export mix. */
-export function audition(id: SoundId, done: (failed: boolean) => void) {
-  const url = URL.createObjectURL(soundFile(id))
+export function audition(source: SoundId | File, done: (failed: boolean) => void) {
+  const url = URL.createObjectURL(typeof source === 'string' ? soundFile(source) : source)
   const audio = new Audio(url)
   let active = true
   function stop() {
+    if (!active) return
     active = false
+    audio.onended = audio.onerror = null
     audio.pause()
     audio.removeAttribute('src')
+    audio.load()
     URL.revokeObjectURL(url)
   }
   function finish(failed: boolean) {

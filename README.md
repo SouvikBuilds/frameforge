@@ -33,7 +33,7 @@ The two panel icons near the top-right search button are **Show media library** 
 | [Titles, shapes, logos and tracking](docs/USER_GUIDE.md#titles-and-graphics) | Look above the ruler for **Title**, **Add a quote** and **Shapes and stickers**. Select an overlay to find **Follow an object** in the Inspector. |
 | [Subtitles](docs/USER_GUIDE.md#subtitles) | Timeline toolbar → **Subtitles** → **Import subtitle file** or **Create subtitles**. |
 | [Speed and video tools](docs/USER_GUIDE.md#speed-and-video-tools) | Select a clip → **Inspector → Speed and volume**. Scroll to **Video tools** for freeze, stabilization and background removal. |
-| [Audio and sound effects](docs/USER_GUIDE.md#audio-and-sound-effects) | Left **SFX** tab → **+** inserts at the playhead. Select the new audio clip to set its volume and fades. |
+| [Audio and sound effects](docs/USER_GUIDE.md#audio-and-sound-effects) | Open **SFX** and choose **Built-in** or **Import SFX**. Preview a sound and click **+** to place it at the playhead. |
 | [Speech and music](docs/USER_GUIDE.md#speech-and-music) | Timeline toolbar → **Cut silent parts** or **Lower music under speech**. |
 
 ### Try a two-second zoom
