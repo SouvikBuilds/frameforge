@@ -413,3 +413,8 @@ The user deploys on Vercel. Afterwards check quotes, subtitles and an export on 
 * Typecheck, lint, 202 unit tests and both builds passed. An isolated Safari check of the standalone build exercised MP3 and WAV import, rejection of video and subtitles, duplicate detection, search, preview, overlapping clips, undo/redo, reload, waveforms and relinking from a JSON backup.
 * The test decoded the exported H.264/AAC MP4 in Safari. Both clips started at 0.5 seconds in the saved project. The output was silent before the cut, contained the imported 850 Hz test signal followed by the built-in whoosh and excluded the 600 Hz preview signal.
 * Added `e2e/sfx.mjs`. The sandbox aborted Chrome launches and denied localhost listeners in the 24-suite Playwright run. Rerun `npm run test:e2e` where both are permitted. Browser codec support still determines which files can be imported. No deployment performed.
+
+## Browser favicon
+
+* Adapted the toolbar mark for browser tabs with an SVG and a 32 × 32 PNG fallback. The web build caches both offline and the portable editor embeds both in `FrameForge.html`.
+* Checked the design at 16 and 32 pixels on light and dark backgrounds. Verified both builds against the source icons and checked the service worker cache list. Typecheck, lint and all 202 unit tests passed. The sandbox blocked Chrome launches and localhost listeners. Rerun `npm run test:e2e` and check a live browser tab where supported.
